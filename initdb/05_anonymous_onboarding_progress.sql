@@ -23,6 +23,10 @@ ALTER TABLE anonymous_onboarding_progress
 ALTER TABLE anonymous_onboarding_progress
   ADD COLUMN IF NOT EXISTS chess_weakness VARCHAR(250);
 
+-- Widens a table created before this column was bumped to 500; a no-op once already widened.
+ALTER TABLE anonymous_onboarding_progress
+  ALTER COLUMN last_step TYPE VARCHAR(500);
+
 CREATE INDEX IF NOT EXISTS anonymous_onboarding_progress_last_step_idx
   ON anonymous_onboarding_progress(last_step);
 

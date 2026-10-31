@@ -144,7 +144,7 @@ spec = describe "Routes.User (secure)" $ do
         _ <- runTestApp conn $ AuthRoutes.createUser user
 
         let sessionId = "anon-session-claim-1"
-        let anonPayload = AnonymousOnboardingProgressPayload sessionId "motivation" True (Just "beginner") (Just "0-800") (Just "Chess.com") (Just "Build a study habit") (Just "0-5 mins") Nothing (Just "Blunders")
+        let anonPayload = AnonymousOnboardingProgressPayload sessionId "motivation" True (Just "beginner") (Just "0-800") (Just "Chess.com") (Just "Build a study habit") (Just "0-5 mins") Nothing (Just "Blunders") Nothing Nothing Nothing Nothing
         _ <- runTestApp conn $ OnboardingRoutes.saveAnonymousOnboardingProgress anonPayload
 
         let claimPayload = ClaimAnonymousOnboardingPayload sessionId

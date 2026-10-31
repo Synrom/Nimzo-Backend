@@ -29,7 +29,9 @@ import Models.Onboarding (
   lastStepMaxLength,
   onboardingShortFieldMaxLength,
   motivationMaxLength,
-  chessWeaknessMaxLength
+  chessWeaknessMaxLength,
+  knowsOpeningMaxLength,
+  discoveryOpeningMaxLength
   )
 import qualified Repo.Onboarding as OnboardingRepo
 import Repo.Utils (orThrow, ensure)
@@ -63,6 +65,15 @@ invalidOnboardingPayload = Unauthorized "Invalid onboarding payload."
 invalidOnboardingPlatform :: AppError
 invalidOnboardingPlatform = Unauthorized "Invalid onboarding platform."
 
+invalidOnboardingKnowsOpening :: AppError
+invalidOnboardingKnowsOpening = Unauthorized "Invalid onboarding knows_opening value."
+
+invalidOnboardingEloGain :: AppError
+invalidOnboardingEloGain = Unauthorized "Invalid onboarding discovery_elo_gain value."
+
+invalidOnboardingDeckId :: AppError
+invalidOnboardingDeckId = Unauthorized "Invalid onboarding discovery_deck_id value."
+
 trim :: String -> String
 trim = dropWhileEnd (== ' ') . dropWhile (== ' ')
 
@@ -75,6 +86,18 @@ ensureOptionalLength maxLen maybeValue err = maybe (pure ()) (\value -> ensureLe
 ensureOptionalPlatform :: Maybe String -> AppM ()
 ensureOptionalPlatform maybePlatform =
   maybe (pure ()) (\platform -> ensure invalidOnboardingPlatform (platform `elem` ["android", "ios"])) maybePlatform
+
+ensureOptionalKnowsOpening :: Maybe String -> AppM ()
+ensureOptionalKnowsOpening maybeKnowsOpening =
+  maybe (pure ()) (\value -> ensure invalidOnboardingKnowsOpening (value `elem` ["yes", "no"])) maybeKnowsOpening
+
+ensureOptionalEloGain :: Maybe Int -> AppM ()
+ensureOptionalEloGain maybeEloGain =
+  maybe (pure ()) (\value -> ensure invalidOnboardingEloGain (value >= 0 && value <= 1000)) maybeEloGain
+
+ensureOptionalDeckId :: Maybe Int -> AppM ()
+ensureOptionalDeckId maybeDeckId =
+  maybe (pure ()) (\value -> ensure invalidOnboardingDeckId (value > 0)) maybeDeckId
 
 validateAnonymousPayload :: AnonymousOnboardingProgressPayload -> AppM AnonymousOnboardingProgressPayload
 validateAnonymousPayload payload = do
@@ -90,6 +113,10 @@ validateAnonymousPayload payload = do
           payload.study_goal
           payload.platform
           payload.chess_weakness
+          payload.knows_opening
+          payload.discovery_opening
+          payload.discovery_elo_gain
+          payload.discovery_deck_id
 
   ensure invalidOnboardingSession (not (null normalizedPayload.onboarding_session_id))
   ensure invalidOnboardingStep (not (null normalizedPayload.last_step))
@@ -101,7 +128,12 @@ validateAnonymousPayload payload = do
   ensureOptionalLength motivationMaxLength normalizedPayload.motivation invalidOnboardingPayload
   ensureOptionalLength onboardingShortFieldMaxLength normalizedPayload.study_goal invalidOnboardingPayload
   ensureOptionalLength chessWeaknessMaxLength normalizedPayload.chess_weakness invalidOnboardingPayload
+  ensureOptionalLength knowsOpeningMaxLength normalizedPayload.knows_opening invalidOnboardingPayload
+  ensureOptionalLength discoveryOpeningMaxLength normalizedPayload.discovery_opening invalidOnboardingPayload
   ensureOptionalPlatform normalizedPayload.platform
+  ensureOptionalKnowsOpening normalizedPayload.knows_opening
+  ensureOptionalEloGain normalizedPayload.discovery_elo_gain
+  ensureOptionalDeckId normalizedPayload.discovery_deck_id
   pure normalizedPayload
 
 validateUserOnboardingPayload :: OnboardingPreferencesPayload -> AppM OnboardingPreferencesPayload

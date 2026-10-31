@@ -49,7 +49,7 @@ findByUser username = listToMaybe <$> runQuery query (Only username)
 
 anonymousReturnFields :: Query
 anonymousReturnFields =
-  " onboarding_session_id, last_step, stopped, chess_level, elo, organization, motivation, study_goal, platform, chess_weakness, claimed_by_user "
+  " onboarding_session_id, last_step, stopped, chess_level, elo, organization, motivation, study_goal, platform, chess_weakness, knows_opening, discovery_opening, discovery_elo_gain, discovery_deck_id, claimed_by_user "
 
 upsertAnonymousProgress :: MonadDB m => AnonymousOnboardingProgressPayload -> m ()
 upsertAnonymousProgress payload = do
@@ -63,15 +63,19 @@ upsertAnonymousProgress payload = do
       payload.motivation,
       payload.study_goal,
       payload.platform,
-      payload.chess_weakness
+      payload.chess_weakness,
+      payload.knows_opening,
+      payload.discovery_opening,
+      payload.discovery_elo_gain,
+      payload.discovery_deck_id
     )
   pure ()
   where
     query :: Query
     query =
       "INSERT INTO anonymous_onboarding_progress \
-      \(onboarding_session_id, last_step, stopped, chess_level, elo, organization, motivation, study_goal, platform, chess_weakness) \
-      \VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+      \(onboarding_session_id, last_step, stopped, chess_level, elo, organization, motivation, study_goal, platform, chess_weakness, knows_opening, discovery_opening, discovery_elo_gain, discovery_deck_id) \
+      \VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
       \ON CONFLICT (onboarding_session_id) \
       \DO UPDATE SET \
       \ last_step = EXCLUDED.last_step, \
@@ -83,6 +87,10 @@ upsertAnonymousProgress payload = do
       \ study_goal = COALESCE(EXCLUDED.study_goal, anonymous_onboarding_progress.study_goal), \
       \ platform = COALESCE(EXCLUDED.platform, anonymous_onboarding_progress.platform), \
       \ chess_weakness = COALESCE(EXCLUDED.chess_weakness, anonymous_onboarding_progress.chess_weakness), \
+      \ knows_opening = COALESCE(EXCLUDED.knows_opening, anonymous_onboarding_progress.knows_opening), \
+      \ discovery_opening = COALESCE(EXCLUDED.discovery_opening, anonymous_onboarding_progress.discovery_opening), \
+      \ discovery_elo_gain = COALESCE(EXCLUDED.discovery_elo_gain, anonymous_onboarding_progress.discovery_elo_gain), \
+      \ discovery_deck_id = COALESCE(EXCLUDED.discovery_deck_id, anonymous_onboarding_progress.discovery_deck_id), \
       \ last_modified = CURRENT_TIMESTAMP"
 
 findAnonymousBySession :: MonadDB m => String -> m (Maybe AnonymousOnboardingProgress)

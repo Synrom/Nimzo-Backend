@@ -107,7 +107,7 @@ spec = describe "Routes.Auth" $ do
     it "claims anonymous onboarding during signup when onboarding_session_id is provided" $ do
       withCleanDb $ \conn -> do
         let sessionId = "signup-claim-session-1"
-        let anonPayload = AnonymousOnboardingProgressPayload sessionId "motivation" True (Just "beginner") (Just "0-800") (Just "Chess.com") (Just "Build a habit") (Just "0-5 mins") Nothing Nothing
+        let anonPayload = AnonymousOnboardingProgressPayload sessionId "motivation" True (Just "beginner") (Just "0-800") (Just "Chess.com") (Just "Build a habit") (Just "0-5 mins") Nothing Nothing Nothing Nothing Nothing Nothing
         _ <- runTestApp conn $ OnboardingRoutes.saveAnonymousOnboardingProgress anonPayload
 
         let user = mkTestUser "signup-claim-user" "signup-claim@example.com" "password"
@@ -267,6 +267,10 @@ spec = describe "Routes.Auth" $ do
                 Nothing
                 (Just "ios")
                 (Just "Openings")
+                Nothing
+                Nothing
+                Nothing
+                Nothing
         saveResult <- runTestApp conn $ OnboardingRoutes.saveAnonymousOnboardingProgress payload
         Msg message <- expectRight saveResult
         message `shouldBe` "Successfully saved anonymous onboarding progress."
@@ -296,6 +300,10 @@ spec = describe "Routes.Auth" $ do
                 Nothing
                 Nothing
                 Nothing
+                Nothing
+                Nothing
+                Nothing
+                Nothing
         saveResult <- runTestApp conn $ OnboardingRoutes.saveAnonymousOnboardingProgress payload
         Msg message <- expectRight saveResult
         message `shouldBe` "Successfully saved anonymous onboarding progress."
@@ -310,6 +318,10 @@ spec = describe "Routes.Auth" $ do
                 "anon-session-backcompat-2"
                 "elo"
                 False
+                Nothing
+                Nothing
+                Nothing
+                Nothing
                 Nothing
                 Nothing
                 Nothing
@@ -338,6 +350,10 @@ spec = describe "Routes.Auth" $ do
                 Nothing
                 (Just "web")
                 Nothing
+                Nothing
+                Nothing
+                Nothing
+                Nothing
         result <- runTestApp conn $ OnboardingRoutes.saveAnonymousOnboardingProgress payload
         result `shouldSatisfy` isLeft'
 
@@ -355,6 +371,10 @@ spec = describe "Routes.Auth" $ do
                 Nothing
                 Nothing
                 (Just (replicate 251 'x'))
+                Nothing
+                Nothing
+                Nothing
+                Nothing
         result <- runTestApp conn $ OnboardingRoutes.saveAnonymousOnboardingProgress payload
         result `shouldSatisfy` isLeft'
 
