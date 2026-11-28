@@ -5,6 +5,13 @@ It also implements a Watermelon compatible endpoint.
 
 The whole backend is written in Haskell using Servant.
 
+## Leaderboard migration
+
+Before deploying the ranking changes, apply `initdb/30_leaderboard_exclusions.sql`
+to the application database with `psql -v ON_ERROR_STOP=1 -f`. The migration
+excludes `Stockfish v17.1` and recalculates existing ranks. Fresh Docker databases
+apply it automatically.
+
 ## Deck search migration
 
 Before deploying the search relevance changes, apply

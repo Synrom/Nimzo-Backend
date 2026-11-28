@@ -138,12 +138,22 @@ spec = describe "Repo.User" $ do
         deleted `shouldBe` Nothing
 
   describe "rank and social identities" $ do
-    it "lists ranked users in the requested range" $ do
+    it "excludes Stockfish and keeps the requested rank range contiguous after an XP update" $ do
       withCleanDb $ \conn -> do
-        _ <- expectRight =<< runTestApp conn (Repo.User.insert $ mkTestUser "rank-user" "rank@example.com" "password")
+        _ <- expectRight =<< runTestApp conn (Repo.User.insert $ mkTestUser "rank-user-a" "rank-a@example.com" "password")
+        _ <- expectRight =<< runTestApp conn (Repo.User.insert $ mkTestUser "rank-user-b" "rank-b@example.com" "password")
+        stockfish <- expectRight =<< runTestApp conn (Repo.User.insert $ mkTestUser "Stockfish v17.1" "stockfish@example.com" "password")
+        _ <- expectRight =<< runTestApp conn (Repo.User.updateXP 100 stockfish)
 
         ranked <- expectRight =<< runTestApp conn (Repo.Rank.listRank $ RankQuery 0 2 Down)
-        [rankedUser | UserXP rankedUser _ _ <- ranked] `shouldContain` ["rank-user"]
+        ranked `shouldBe` [UserXP "rank-user-a" 10 1, UserXP "rank-user-b" 10 2]
+
+        Just user <- expectRight =<< runTestApp conn (Repo.User.findUsername "rank-user-b")
+        user.rank `shouldBe` 2
+
+        _ <- expectRight =<< runTestApp conn (Repo.User.updateXP 1 user)
+        first <- expectRight =<< runTestApp conn (Repo.Rank.listRank $ RankQuery 0 1 Down)
+        first `shouldBe` [UserXP "rank-user-b" 20 1]
 
     it "finds and lists a stored provider identity" $ do
       withCleanDb $ \conn -> do

@@ -24,6 +24,6 @@ listRank :: MonadDB m => RankQuery -> m [UserXP]
 listRank rawQuery = runQuery query (start, end)
   where
     query :: Query
-    query = "SELECT username, xp, rank FROM users WHERE rank BETWEEN ? AND ? ORDER BY rank"
+    query = "SELECT username, xp, rank FROM users WHERE rank > 0 AND rank BETWEEN ? AND ? ORDER BY rank"
     rankQuery = rawQuery { limit = min rawQuery.limit 100 } -- TODO: maybe even higher
-    (start,end) = directionToRange rankQuery 
+    (start,end) = directionToRange rankQuery
