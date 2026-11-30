@@ -41,6 +41,7 @@ newOnboardingLimits = do
               app request {requestBody=readCached} respond
   where
     policy "/onboarding/revenuecat" = Just 600
+    policy "/onboarding/interactions" = Just 240
     policy _ = Nothing
     peer (SockAddrInet _ address) = show address
     peer (SockAddrInet6 _ _ address _) = show address

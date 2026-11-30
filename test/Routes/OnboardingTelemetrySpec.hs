@@ -24,3 +24,17 @@ spec = describe "OnboardingTelemetry" $ do
   rows <- query_ conn "SELECT payload ? 'subscriber_attributes' FROM onboarding_revenuecat_events" :: IO [Only Bool]
   rows `shouldBe` [Only False]
   unsetEnv "REVENUECAT_WEBHOOK_SECRET"
+ it "atomically validates interaction batches and deduplicates retries" $ withCleanDb $ \conn -> do
+  let row = object ["session" .= ("session1"::String),"seq" .= (1::Int),"time" .= (1234::Int),
+                    "visit" .= ("route-1"::String),"screen" .= ("OnboardingViewLine"::String),
+                    "platform" .= ("ios"::String),"version" .= ("1.0"::String),"build" .= ("2"::String),
+                    "kind" .= ("line_step"::String),"position" .= (4::Int),"control" .= ("next"::String),
+                    "email" .= ("private@example.org"::String)]
+      batch rows = object ["events" .= rows, "schema" .= (1::Int)]
+  _ <- execute_ conn "DELETE FROM onboarding_interactions"
+  result <- runTestApp conn $ interactions $ batch [row,Null]
+  result `shouldSatisfy` isLeft
+  query_ conn "SELECT count(*) FROM onboarding_interactions" `shouldReturn` [Only (0::Int)]
+  _ <- runTestApp conn (interactions $ batch [row]) >>= expectRight
+  _ <- runTestApp conn (interactions $ batch [row]) >>= expectRight
+  query_ conn "SELECT seq,detail FROM onboarding_interactions" `shouldReturn` [(1::Int,object ["position" .= (4::Int),"control" .= ("next"::String)])]

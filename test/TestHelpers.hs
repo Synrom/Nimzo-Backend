@@ -78,6 +78,7 @@ ensureTestSchema :: Connection -> IO ()
 ensureTestSchema conn = do
   applySqlFile conn "initdb/30_leaderboard_exclusions.sql"
   applySqlFile conn "initdb/28_onboarding_telemetry.sql"
+  applySqlFile conn "initdb/31_onboarding_interactions.sql"
   applySqlFile conn "initdb/23_streak_live_activity_notifications.sql"
   applySqlFile conn "initdb/24_locally_scheduled_live_activities.sql"
   _ <- execute_ conn

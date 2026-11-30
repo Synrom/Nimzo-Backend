@@ -5,7 +5,10 @@ module Routes.OnboardingTelemetry where
 
 import App.AppM (AppM)
 import App.Error (AppError(..))
-import Control.Monad (unless)
+import Control.Monad (unless, when)
+import Data.Char (isAscii, isAlphaNum)
+import Data.Int (Int64)
+import qualified Data.Aeson.Key as Key
 import Control.Monad.Except (throwError)
 import Control.Monad.IO.Class (liftIO)
 import Data.Aeson
@@ -21,8 +24,10 @@ import System.Environment (lookupEnv)
 type API =
   "onboarding" :> "revenuecat" :> Header "Authorization" T.Text :> ReqBody '[JSON] Value :> Post '[JSON] Value
 
+  :<|> "onboarding" :> "interactions" :> ReqBody '[JSON] Value :> Post '[JSON] Value
+
 server :: ServerT API AppM
-server = revenueCat
+server = revenueCat :<|> interactions
 
 boundedText :: Int -> Value -> Parser T.Text
 boundedText limit = withText "bounded string" $ \s ->
@@ -63,3 +68,67 @@ revenueCat authorization value = do
     pure clean) value
   _ <- execute "INSERT INTO onboarding_revenuecat_events(event_id, payload) VALUES (?::jsonb->>'id', ?::jsonb) ON CONFLICT(event_id) DO NOTHING" (encode sanitized, encode sanitized)
   pure $ object ["accepted" .= True]
+
+-- Decode the whole batch before the single atomic insert. Only named fields
+-- reach the database, even if a future client accidentally sends route params.
+interactions :: Value -> AppM Value
+interactions body = do
+  events <- parseOrReject $ withObject "batch" (\o -> do
+    schema <- o .: "schema" :: Parser Int
+    unless (schema == 1) $ fail "Unknown schema"
+    items <- o .: "events" :: Parser [Value]
+    unless (not (null items) && length items <= 24) $ fail "Invalid batch size"
+    mapM interaction items) body
+  _ <- execute "INSERT INTO onboarding_interactions(onboarding_session_id,seq,schema_version,occurred_ms,platform,app_version,build,screen,visit,kind,detail) SELECT e->>'session',(e->>'seq')::bigint,1,(e->>'time')::bigint,e->>'platform',e->>'version',e->>'build',e->>'screen',e->>'visit',e->>'kind',e->'detail' FROM jsonb_array_elements(?::jsonb) AS e ON CONFLICT (onboarding_session_id,seq) DO NOTHING" (Only $ encode events)
+  pure $ object ["accepted" .= True]
+
+interaction :: Value -> Parser Value
+interaction = withObject "interaction" $ \o -> do
+  let token key = do
+        t <- o .: key >>= boundedText 128
+        unless (T.all (\c -> isAscii c && (isAlphaNum c || c `elem` ("_-+." :: String))) t) $ fail "Invalid identifier"
+        pure t
+  session <- token "session"
+  visit <- token "visit"
+  screen <- token "screen"
+  kind <- token "kind"
+  platform <- token "platform"
+  version <- token "version"
+  build <- token "build"
+  seqNo <- o .: "seq" :: Parser Int64
+  time <- o .: "time" :: Parser Int64
+  unless (seqNo > 0 && time > 0 && platform `elem` ["ios","android"]) $ fail "Invalid metadata"
+  unless (kind `elem` ["screen","foreground","background","button","choice","learn_line_shown","line_step","engine_tap","move","move_rejected","coach_shown","coach_dismiss","scroll_end","permission","purchase","exit","touch_end","download","complete","board_position","flow_start","flow_resume"]) $ fail "Unknown event"
+  let keys = case kind of
+        "screen" -> ["fromVisit","position","length","moves","fen","color"]
+        "touch_end" -> ["x","y"]
+        "button" -> ["control"]
+        "choice" -> ["control","index"]
+        "line_step" -> ["control","position"]
+        "engine_tap" -> ["position"]
+        "move" -> ["control","move"]
+        "move_rejected" -> ["outcome","move"]
+        "board_position" -> ["fen","position","color"]
+        "scroll_end" -> ["control","index"]
+        "download" -> ["outcome","index"]
+        "coach_shown" -> ["control"]
+        "coach_dismiss" -> ["control"]
+        "permission" -> ["outcome"]
+        "purchase" -> ["outcome"]
+        _ -> []
+      detail = KM.filterWithKey (\k _ -> k `elem` keys) o
+  when (kind == "line_step") $ do
+    pos <- o .: "position" :: Parser Int
+    direction <- o .: "control" :: Parser T.Text
+    unless (pos >= 0 && direction `elem` ["next","prev"]) $ fail "Invalid line step"
+  mapM_ (\key -> case KM.lookup key detail of
+    Nothing -> pure ()
+    Just v | key `elem` ["x","y","index","position","length"] -> do
+               _ <- parseJSON v :: Parser Int
+               pure ()
+           | otherwise -> do
+               let limit = if key == "moves" then 2048 else 128
+               t <- boundedText limit v
+               unless (T.all (\c -> isAscii c && (isAlphaNum c || c `elem` (" _./=+#:-" :: String))) t) $ fail ("Invalid " ++ Key.toString key)) keys
+  pure $ object ["session" .= session,"visit" .= visit,"screen" .= screen,"kind" .= kind,
+    "seq" .= seqNo,"time" .= time,"version" .= version,"build" .= build,"platform" .= platform,"detail" .= detail]
