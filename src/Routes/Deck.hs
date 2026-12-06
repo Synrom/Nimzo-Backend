@@ -34,6 +34,7 @@ import qualified Routes.Watermelon as Watermelon
 type API =
   "deck" :> "search" :> "full" :> QueryParam "query" String :> Get '[JSON] [DeckSearchResult]
   :<|> "deck" :> "search" :> "instant" :> QueryParam "query" String :> Get '[JSON] [DeckSearchResult]
+  :<|> "deck" :> "feed" :> QueryParam "excludeAuthor" String :> Get '[JSON] [DeckSearchResult]
   :<|> "deck" :> "featured" :> QueryParam "source" String :> QueryParam "limit" Integer :> Get '[JSON] [DeckSearchResult]
   :<|> "deck" :> "search" :> "continuations" :> QueryParam "prefix" String :> QueryParam "color" String :> QueryParam "limitDecks" Integer :> QueryParam "limitContinuations" Integer :> Get '[JSON] SearchContinuationsResponse
   :<|> "deck" :> "cards" :> ReqBody '[JSON] DeckContentQuery :> Post '[JSON] PagedCards
@@ -49,6 +50,7 @@ type SecureAPI =
 
 type Server =
   (Maybe String -> AppM [DeckSearchResult])
+  :<|> (Maybe String -> AppM [DeckSearchResult])
   :<|> (Maybe String -> AppM [DeckSearchResult])
   :<|> (Maybe String -> Maybe Integer -> AppM [DeckSearchResult])
   :<|> (Maybe String -> Maybe String -> Maybe Integer -> Maybe Integer -> AppM SearchContinuationsResponse)
@@ -67,6 +69,7 @@ server :: Server
 server =
   Repo.Deck.search
   :<|> Repo.Deck.searchInstant
+  :<|> Repo.Deck.listFeed
   :<|> Repo.Deck.listFeatured
   :<|> (Repo.Deck.searchContinuations . fromMaybe "")
   :<|> listCardsHandler
@@ -96,7 +99,7 @@ secureServer auth =
 
     ratingHandler :: Integer -> DeckRatingRequest -> AppM JsonableMsg
     ratingHandler = case authenticatedUser of
-      Just user -> \deckId payload -> Repo.Deck.saveRating user.username deckId payload.rating
+      Just user -> \deckId payload -> Repo.Deck.saveReview user.username deckId payload.rating payload.reviewText
       Nothing -> \_ _ -> throwAppError $ Unauthorized "No access."
 
     imageUploadHandler :: Integer -> DeckImageUploadRequest -> AppM DeckImageUploadResponse

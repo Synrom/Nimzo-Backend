@@ -10,6 +10,7 @@ import Data.Maybe (isJust)
 import Control.Monad (forM_)
 import Database.PostgreSQL.Simple (Connection, Only(..), fromOnly, query)
 
+import qualified Database.PostgreSQL.Simple as PG
 import TestHelpers
 import Repo.Deck
 import Repo.User
@@ -634,8 +635,60 @@ spec = describe "Repo.Deck" $ do
           (Repo.Deck.savePromotionByModerator "mod1" (Models.Deck.deckId deck) (DeckPromotionRequest (Just "tiktok") (Just "missing_card") Nothing (Just 2) Nothing))
         result `shouldSatisfy` isLeft'
 
+  describe "library feed" $ do
+    it "ranks verified engagement above ratings and downloads, and hides a newly private deck" $ do
+      withCleanDb $ \conn -> do
+        let author = "feedauthor"
+            learner = "feedlearner"
+        forM_ [author, learner] $ \who -> do
+          _ <- expectRight =<< runTestApp conn (Repo.User.insert (mkTestUser who (who ++ "@example.com") "password"))
+          pure ()
+        let makeDeck title = insertDeckWithCards conn author ("original_" ++ title) title True ["e4 e5"]
+        paid <- makeDeck "Explored"
+        bare <- makeDeck "Saved"
+        browsed <- makeDeck "OneVariation"
+        studied <- makeDeck "Studied"
+        rated <- makeDeck "Rated"
+        popular <- makeDeck "Downloads"
+        let deckIdOf = Models.Deck.deckId
+        _ <- PG.execute_ conn "DELETE FROM onboarding_interactions WHERE onboarding_session_id = 'feed-session'"
+        _ <- PG.execute_ conn "DELETE FROM onboarding_revenuecat_events WHERE event_id IN ('feed-trial','feed-paid')"
+        let logEvent seqNo kind deck detail = PG.execute conn
+              "INSERT INTO onboarding_interactions(onboarding_session_id,seq,occurred_ms,schema_version,platform,app_version,build,screen,visit,kind,detail) VALUES ('feed-session',?,100,1,'ios','1','1','OnboardingDeckLook',?, ?,jsonb_build_object('index',?::int) || ?::jsonb)"
+              (seqNo :: Int, Models.Deck.name deck, kind :: String, deckIdOf deck, detail :: String)
+        _ <- logEvent 1 "download" paid "{\"outcome\":\"saved\"}"
+        _ <- logEvent 2 "download" bare "{\"outcome\":\"saved\"}"
+        _ <- logEvent 3 "deck_line" paid "{\"moves\":\"e4 e5\"}"
+        _ <- logEvent 4 "deck_line" paid "{\"moves\":\"d4 d5\"}"
+        _ <- logEvent 5 "deck_line" paid "{\"moves\":\"e4 e5\"}"
+        _ <- logEvent 6 "download" browsed "{\"outcome\":\"saved\"}"
+        forM_ (zip [7..] [1,2,3,4,3,2,1 :: Int]) $ \(seqNo,depth) ->
+          logEvent seqNo "board_position" browsed
+            ("{\"fen\":\"position" ++ show depth ++ "\",\"position\":" ++ show depth ++ "}")
+        _ <- PG.execute conn "INSERT INTO user_deck_views(id,user_id,name,is_public,num_cards_total,num_cards_learnt,catalog_deck_id) VALUES ('copy','feedlearner','Renamed',false,8,7,?)" (Only $ deckIdOf studied)
+        _ <- expectRight =<< runTestApp conn (Repo.Deck.saveReview learner (deckIdOf rated) 5 (Just "Helpful lines"))
+        _ <- expectRight =<< runTestApp conn (Repo.Deck.saveRating learner (deckIdOf rated) 4)
+        query conn "SELECT review_text FROM deck_ratings WHERE deck_id = ?" (Only $ deckIdOf rated) `shouldReturn` [Only ("Helpful lines" :: String)]
+        _ <- PG.execute conn "UPDATE decks SET download_count = 1000000 WHERE id = ?" (Only $ deckIdOf popular)
+        _ <- PG.execute conn "INSERT INTO user_deck_views(id,user_id,name,is_public,num_cards_total,source_user_deck_id) VALUES ('old-copy','feedlearner','Legacy copy',false,1,?)" (Only $ Models.Deck.user_deck_id popular)
+        _ <- PG.execute_ conn "UPDATE user_deck_views SET is_author = false WHERE id = 'old-copy'"
+        _ <- PG.execute_ conn "DELETE FROM user_deck_views WHERE id = 'old-copy'"
+        query conn "SELECT download_count FROM decks WHERE id = ?" (Only $ deckIdOf popular) `shouldReturn` [Only (1000000 :: Int)]
+        let names = map (.name) <$> (expectRight =<< runTestApp conn (Repo.Deck.listFeed Nothing))
+            refresh = PG.execute_ conn "REFRESH MATERIALIZED VIEW CONCURRENTLY library_deck_rank"
+        _ <- refresh
+        take 3 <$> names `shouldReturn` ["Studied","Rated","Downloads"]
+        _ <- PG.execute_ conn "INSERT INTO onboarding_revenuecat_events VALUES ('feed-trial','{\"id\":\"feed-trial\",\"environment\":\"PRODUCTION\",\"store\":\"APP_STORE\",\"type\":\"INITIAL_PURCHASE\",\"period_type\":\"TRIAL\",\"price\":0,\"purchased_at_ms\":101,\"app_user_id\":\"anon\",\"original_transaction_id\":\"feed-txn\",\"onboarding_session_id\":\"feed-session\"}',now())"
+        _ <- refresh
+        names `shouldReturn` ["Studied","Explored","OneVariation","Saved","Rated","Downloads"]
+        _ <- PG.execute_ conn "INSERT INTO onboarding_revenuecat_events VALUES ('feed-paid','{\"id\":\"feed-paid\",\"environment\":\"PRODUCTION\",\"store\":\"APP_STORE\",\"type\":\"RENEWAL\",\"price\":10,\"purchased_at_ms\":200,\"original_transaction_id\":\"feed-txn\"}',now())"
+        _ <- refresh
+        names `shouldReturn` ["Explored","Studied","OneVariation","Saved","Rated","Downloads"]
+        _ <- PG.execute conn "UPDATE decks SET is_public = false WHERE id = ?" (Only $ deckIdOf paid)
+        names `shouldReturn` ["Studied","OneVariation","Saved","Rated","Downloads"]
+
   describe "listFeatured" $ do
-    it "returns only featured decks ordered by newest created_at first and applies limit" $ do
+    it "returns featured decks in curated rank order and applies the limit" $ do
       withCleanDb $ \conn -> do
         let author = mkTestUser "featureduser" "featureduser@example.com" "password"
         _ <- runTestApp conn $ Repo.User.insert author
@@ -663,8 +716,8 @@ spec = describe "Repo.Deck" $ do
         _ <- runTestApp conn $ execute "UPDATE decks SET created_at = ? WHERE id = ?" ("2026-03-01 00:00:00+00" :: String, Models.Deck.deckId deckC)
 
         featured <- expectRight =<< runTestApp conn (Repo.Deck.listFeatured (Just "tiktok") (Just 2))
-        map (.name) featured `shouldBe` ["Featured C", "Featured B"]
-        map (.featuredCardMoves) featured `shouldBe` [Nothing, Just "e4 e5"]
+        map (.name) featured `shouldBe` ["Featured B", "Featured A"]
+        map (.featuredCardMoves) featured `shouldBe` [Just "e4 e5", Nothing]
 
   describe "find" $ do
     it "finds deck by ID" $ do
@@ -1126,7 +1179,7 @@ spec = describe "Repo.Deck" $ do
         resultDeck.featuredCardMoves `shouldBe` Just "e4 c5 Nc3"
         resultDeck.rating `shouldBe` Just 4.0
         resultDeck.ratingCount `shouldBe` 1
-        resultDeck.downloadCount `shouldBe` 1
+        resultDeck.downloadCount `shouldBe` 0
         (head (decks response)).deck_nr_cards `shouldBe` 2
 
     it "counts exact matches and prefix matches, but only yields continuations after the prefix" $ do

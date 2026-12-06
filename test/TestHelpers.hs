@@ -145,6 +145,9 @@ ensureTestSchema conn = do
   applySqlFile conn "initdb/07_deck_search_metadata.sql"
   applySqlFile conn "initdb/08_deck_search_metadata_functions_triggers.sql"
   applySqlFile conn "initdb/09_deck_search_metadata_backfill.sql"
+  feedMigration <- readFile "initdb/32_library_feed.sql"
+  _ <- execute_ conn (fromString $ T.unpack $ T.replace "CONCURRENTLY " "" $ T.pack feedMigration)
+  applySqlFile conn "initdb/33_library_trial_starts.sql"
   _ <- execute_ conn
     "ALTER TABLE decks \
     \ADD COLUMN IF NOT EXISTS search_vector tsvector \
@@ -269,7 +272,8 @@ mkTestDeck did dname author userDeckId = Deck
 -- | Create a test user deck view
 mkTestUserDeckView :: String -> String -> String -> UserDeckView
 mkTestUserDeckView viewId uid deckName = UserDeckView
-  { Models.UserDeckView.numCardsToday = 0
+  { Models.UserDeckView.catalogDeckId = Nothing
+  , Models.UserDeckView.numCardsToday = 0
   , Models.UserDeckView.newCardsToday = 0
   , Models.UserDeckView.lastStudyDate = ""
   , Models.UserDeckView.cardsPerDay = 20

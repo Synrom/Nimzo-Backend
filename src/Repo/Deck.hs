@@ -3,6 +3,8 @@ module Repo.Deck
     search,
     searchInstant,
     listFeatured,
+    listFeed,
+    saveReview,
     find,
     findWithRating,
     alreadyExists,
@@ -26,6 +28,7 @@ import Models.Watermelon (JsonableMsg)
 import Repo.Classes (MonadDB)
 import qualified Repo.Deck.Media as Media
 import qualified Repo.Deck.Promotion as Promotion
+import Repo.Deck.Query (saveReview)
 import qualified Repo.Deck.Query as Query
 
 insertOrUpdate :: MonadDB m => Deck -> m Deck
@@ -36,6 +39,9 @@ search = Query.search
 
 searchInstant :: MonadDB m => Maybe String -> m [DeckSearchResult]
 searchInstant = Query.searchInstant
+
+listFeed :: MonadDB m => Maybe String -> m [DeckSearchResult]
+listFeed = Promotion.listFeed
 
 listFeatured :: MonadDB m => Maybe String -> Maybe Integer -> m [DeckSearchResult]
 listFeatured = Promotion.listFeatured

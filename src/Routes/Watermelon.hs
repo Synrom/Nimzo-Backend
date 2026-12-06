@@ -17,7 +17,8 @@
 module Routes.Watermelon where
 
 import Data.Proxy
-import Data.Aeson (Value, object, (.=), toJSON)
+import qualified Data.Aeson.KeyMap as KM
+import Data.Aeson (Value(..), object, (.=), toJSON)
 import Data.Time.Clock
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds, getPOSIXTime)
 import Servant (type (:<|>) (..), ServerError(..), err404, err401, type (:>), ReqBody, JSON, QueryParam, Post, Get, Patch, Capture)
@@ -29,7 +30,7 @@ import App.AppM
 import App.Env
 import App.Error
 import App.Auth (AuthenticatedUser(..))
-import Models.Watermelon (PullParams(..), ChangesResponse(..), TableChanges(..), Changes(..), PushParams(..), Success(..))
+import Models.Watermelon (PullParams(..), Migration(..), ChangesResponse(..), TableChanges(..), Changes(..), PushParams(..), Success(..))
 import Repo.User as User
 import Repo.UserCardView as UserCardView
 import Repo.UserDeckView as UserDeckView
@@ -91,7 +92,10 @@ supportsCardLikelihood schemaVersion = schemaVersion >= 5
 
 deckViewForSchema :: Integer -> UserDeckView -> Value
 deckViewForSchema schemaVersion
-  | supportsDeckStudyFields schemaVersion = toJSON
+  | schemaVersion >= 6 = toJSON
+  | supportsDeckStudyFields schemaVersion = \deck -> case toJSON deck of
+      Object fields -> Object (KM.delete "catalog_deck_id" fields)
+      other -> other
   | supportsDeckColor schemaVersion = schemaV2UserDeckView
   | otherwise = legacyUserDeckView
 
@@ -122,14 +126,18 @@ toPullPayload schemaVersion response = object
   ]
 
 pullRoute :: String -> PullParams -> AppM ChangesResponse
-pullRoute username PullParams {lastPulledAt } = do
+pullRoute username params = do
   now <- timeToInt <$> liftIO getCurrentTime
-  let since = intToTime <$> lastPulledAt
+  let since = intToTime <$> params.lastPulledAt
   changesUdv <- mkChangesFor 
     (UserDeckView.createdSince username) 
     (UserDeckView.updatedSince username)
     (UserDeckView.deletedSince username) 
     since
+  migratedDecks <- case (params.migration, since) of
+    (Just migration, Just timestamp) | migration.from < 6 && params.schemaVersion >= 6 ->
+      UserDeckView.unchangedCatalogCopies username timestamp
+    _ -> pure []
   changesUcv <- mkChangesFor 
     (UserCardView.createdSince username)
     (UserCardView.updatedSince username)
@@ -138,7 +146,7 @@ pullRoute username PullParams {lastPulledAt } = do
   pure $ ChangesResponse 
     { changes   = Changes
         { user_card_views = changesUcv
-        , user_deck_views = changesUdv
+        , user_deck_views = changesUdv { updated = changesUdv.updated ++ migratedDecks }
         }
     , timestamp = now
     }
