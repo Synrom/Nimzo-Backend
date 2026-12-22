@@ -15,6 +15,7 @@ module Repo.Deck.Query
     searchContinuations,
     listCardsOfDeck,
     saveRating,
+    saveReview,
   )
 where
 
@@ -380,16 +381,20 @@ listCardsOfDeck includeFenCards includeLikelihood rawQuery = do
     baseSql = "SELECT" <> fields <> "FROM user_card_views WHERE user_deck_id=?" <> fenFilter
 
 saveRating :: MonadDB m => String -> Integer -> Integer -> m JsonableMsg
-saveRating username deckId ratingValue = do
+saveRating username deckId ratingValue = saveReview username deckId ratingValue Nothing
+
+saveReview :: MonadDB m => String -> Integer -> Integer -> Maybe String -> m JsonableMsg
+saveReview username deckId ratingValue reviewText = do
+  ensure (BadRequest "Review exceeds 1000 characters.") (maybe True ((<= 1000) . length) reviewText)
   ensure invalidRating (ratingValue >= 1 && ratingValue <= 5)
   _ <- find deckId
-  _ <- execute query (deckId, username, ratingValue)
+  _ <- execute query (deckId, username, ratingValue, trim <$> reviewText)
   return $ Msg "Successfully saved deck rating."
   where
     query :: Query
     query =
-      "INSERT INTO deck_ratings (deck_id, user_id, rating) VALUES (?, ?, ?) \
+      "INSERT INTO deck_ratings (deck_id, user_id, rating, review_text) VALUES (?, ?, ?, ?) \
       \ON CONFLICT (deck_id, user_id) DO UPDATE \
-      \SET rating = EXCLUDED.rating, last_modified = CURRENT_TIMESTAMP"
+      \SET rating = EXCLUDED.rating, review_text = COALESCE(EXCLUDED.review_text, deck_ratings.review_text), last_modified = CURRENT_TIMESTAMP"
     invalidRating :: AppError
     invalidRating = Unauthorized "Invalid rating value."

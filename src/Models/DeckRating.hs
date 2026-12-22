@@ -6,7 +6,8 @@ import Data.Aeson (FromJSON, ToJSON)
 import GHC.Generics (Generic)
 
 data DeckRatingRequest = DeckRatingRequest
-  { rating :: Integer
+  { rating :: Integer,
+    reviewText :: Maybe String
   }
   deriving (Eq, Show, Generic)
 

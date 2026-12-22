@@ -3,6 +3,7 @@
 
 module Repo.Deck.Promotion
   ( listFeatured,
+    listFeed,
     savePromotion,
     savePromotionByModerator,
   )
@@ -30,6 +31,13 @@ import Repo.Deck.Validation
     validateVideoUrl,
   )
 import Repo.Utils (ensure)
+
+listFeed :: MonadDB m => Maybe String -> m [DeckSearchResult]
+listFeed excludeAuthor = runQuery
+  ("SELECT" <> DeckQuery.searchReturnFields <>
+   "FROM library_deck_rank r JOIN decks d ON d.id = r.deck_id \
+   \LEFT JOIN user_card_views fc ON fc.id = d.featured_card_id \
+   \WHERE d.is_public AND d.num_cards_total > 0 AND d.author IS DISTINCT FROM ? ORDER BY r.position LIMIT 30") (Only excludeAuthor)
 
 listFeatured :: MonadDB m => Maybe String -> Maybe Integer -> m [DeckSearchResult]
 listFeatured maybeSource maybeLimit = do

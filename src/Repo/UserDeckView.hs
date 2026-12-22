@@ -19,7 +19,7 @@ import qualified Repo.UserCardView
 import Control.Monad.IO.Class (MonadIO(liftIO))
 
 returnFields :: Query
-returnFields = " num_cards_today, new_cards_today, last_study_date, cards_per_day, num_cards_learnt, is_author, user_id, id, name, is_public, description, color, num_cards_total "
+returnFields = " num_cards_today, new_cards_today, last_study_date, cards_per_day, num_cards_learnt, is_author, user_id, id, name, is_public, description, color, num_cards_total, catalog_deck_id "
 
 markString :: String -> String -> String
 markString username id = username ++ id
@@ -44,6 +44,12 @@ updatedSince username since = unmarkAll <$> runQuery query (orMinTime since, orM
   where
     query :: Query
     query = "SELECT" <> returnFields <> "FROM user_deck_views WHERE last_modified > ? AND created_at < ? AND user_id = ?"
+
+-- A schema upgrade must also pull populated new columns on unchanged rows.
+unchangedCatalogCopies :: MonadDB m => String -> UTCTime -> m [UserDeckView]
+unchangedCatalogCopies username since = unmarkAll <$> runQuery
+  ("SELECT" <> returnFields <> "FROM user_deck_views WHERE user_id = ? AND catalog_deck_id IS NOT NULL AND created_at < ? AND last_modified <= ?")
+  (username, since, since)
 
 createdSince :: MonadDB m  => String -> Maybe UTCTime -> m [UserDeckView]
 createdSince username since = unmarkAll <$> runQuery query (orMinTime since, username)
@@ -84,15 +90,15 @@ insertOrUpdate time unmarked = one =<< runQuery query
     , deck.numCardsToday, deck.newCardsToday, deck.lastStudyDate, deck.isAuthor
     , deck.cardsPerDay, deck.numCardsLearnt
     , deck.name, deck.isPublic, deck.description
-    , deck.color, deck.numCardsTotal, time, time)
+    , deck.color, deck.numCardsTotal, deck.catalogDeckId, time, time)
   where
     query :: Query
     query = "INSERT INTO user_deck_views \
     \(id, user_id, num_cards_today, new_cards_today, last_study_date, \
     \is_author, cards_per_day, num_cards_learnt, \
     \ name, is_public, description, color, num_cards_total, \
-    \ created_at, last_modified) \
-    \VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) \
+    \ catalog_deck_id, created_at, last_modified) \
+    \VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) \
     \DO UPDATE SET \
     \user_id = EXCLUDED.user_id \
     \, num_cards_today = EXCLUDED.num_cards_today \
@@ -106,6 +112,7 @@ insertOrUpdate time unmarked = one =<< runQuery query
     \, description = EXCLUDED.description \
     \, color = COALESCE(EXCLUDED.color, user_deck_views.color) \
     \, num_cards_total = EXCLUDED.num_cards_total \
+    \, catalog_deck_id = COALESCE(user_deck_views.catalog_deck_id, EXCLUDED.catalog_deck_id) \
     \, last_modified = EXCLUDED.last_modified \
     \RETURNING" <> returnFields
     deck = mark unmarked
@@ -139,4 +146,4 @@ authored view = view.isAuthor
 userDeckToDeck :: UserDeckView -> Deck
 userDeckToDeck unmarked  = Deck 0 name isPublic description color numCardsTotal userId udvId Nothing Nothing Nothing Nothing Nothing
   where
-    (UserDeckView numCardsToday newCardsToday lastStudyDate cardsPerDay numCardsLearnt isAuthor userId udvId name isPublic description color numCardsTotal) = mark unmarked
+    (UserDeckView numCardsToday newCardsToday lastStudyDate cardsPerDay numCardsLearnt isAuthor userId udvId name isPublic description color numCardsTotal _) = mark unmarked

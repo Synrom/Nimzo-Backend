@@ -63,7 +63,14 @@ revenueCat authorization value = do
       unless (maybe True (\n -> not (isNaN n || isInfinite n) && abs n <= 1e16) number) $ fail "Invalid financial number")
       ["purchased_at_ms", "expiration_at_ms", "event_timestamp_ms", "price", "price_in_purchased_currency", "tax_percentage", "commission_percentage", "takehome_percentage"]
     let keys = ["id", "type", "app_user_id", "original_app_user_id", "aliases", "transferred_from", "transferred_to", "product_id", "transaction_id", "original_transaction_id", "period_type", "purchased_at_ms", "expiration_at_ms", "event_timestamp_ms", "environment", "store", "currency", "price", "price_in_purchased_currency", "tax_percentage", "commission_percentage", "takehome_percentage", "cancel_reason", "expiration_reason"]
-        clean = Object $ KM.filterWithKey (\key _ -> key `elem` keys) event
+        allowed = KM.filterWithKey (\key _ -> key `elem` keys) event
+        session = do
+          Object attrs <- KM.lookup "subscriber_attributes" event
+          Object attr <- KM.lookup "nimzo_onboarding_session" attrs
+          String sid <- KM.lookup "value" attr
+          if T.length sid <= 128 && not (T.null sid) && T.all (\c -> isAscii c && (isAlphaNum c || c `elem` ("_-" :: String))) sid
+            then Just sid else Nothing
+        clean = Object $ maybe allowed (\sid -> KM.insert "onboarding_session_id" (String sid) allowed) session
     unless (BL.length (encode clean) <= 32768) $ fail "Webhook exceeds limit"
     pure clean) value
   _ <- execute "INSERT INTO onboarding_revenuecat_events(event_id, payload) VALUES (?::jsonb->>'id', ?::jsonb) ON CONFLICT(event_id) DO NOTHING" (encode sanitized, encode sanitized)
@@ -98,7 +105,7 @@ interaction = withObject "interaction" $ \o -> do
   seqNo <- o .: "seq" :: Parser Int64
   time <- o .: "time" :: Parser Int64
   unless (seqNo > 0 && time > 0 && platform `elem` ["ios","android"]) $ fail "Invalid metadata"
-  unless (kind `elem` ["screen","foreground","background","button","choice","learn_line_shown","line_step","engine_tap","move","move_rejected","coach_shown","coach_dismiss","scroll_end","permission","purchase","exit","touch_end","download","complete","board_position","flow_start","flow_resume"]) $ fail "Unknown event"
+  unless (kind `elem` ["screen","foreground","background","button","choice","learn_line_shown","line_step","engine_tap","move","move_rejected","coach_shown","coach_dismiss","scroll_end","permission","purchase","exit","touch_end","download","complete","board_position","flow_start","flow_resume","deck_line"]) $ fail "Unknown event"
   let keys = case kind of
         "screen" -> ["fromVisit","position","length","moves","fen","color"]
         "touch_end" -> ["x","y"]
@@ -110,6 +117,7 @@ interaction = withObject "interaction" $ \o -> do
         "move_rejected" -> ["outcome","move"]
         "board_position" -> ["fen","position","color"]
         "scroll_end" -> ["control","index"]
+        "deck_line" -> ["moves","fen","index"]
         "download" -> ["outcome","index"]
         "coach_shown" -> ["control"]
         "coach_dismiss" -> ["control"]

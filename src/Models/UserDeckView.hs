@@ -22,7 +22,8 @@ data UserDeckView = UserDeckView
     isPublic :: Bool,
     description :: String,
     color :: Maybe String,
-    numCardsTotal :: Integer
+    numCardsTotal :: Integer,
+    catalogDeckId :: Maybe Integer
   }
   deriving (Eq, Show, Generic)
 
@@ -39,6 +40,7 @@ jsonOpts = defaultOptions
       "udvId"          -> "id"
       "isPublic"       -> "is_public"
       "numCardsTotal"  -> "num_cards_total"
+      "catalogDeckId" -> "catalog_deck_id"
       other            -> other
   }
 
@@ -61,8 +63,10 @@ instance FromJSON UserDeckView where
     description <- obj .: "description"
     color <- obj .:? "color"
     numCardsTotal <- obj .: "num_cards_total"
+    catalogDeckId <- obj .:? "catalog_deck_id"
     pure $ UserDeckView
-      { numCardsToday = numCardsToday
+      { catalogDeckId = catalogDeckId
+      , numCardsToday = numCardsToday
       , newCardsToday = newCardsToday
       , lastStudyDate = lastStudyDate
       , cardsPerDay = cardsPerDay
