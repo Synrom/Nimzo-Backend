@@ -13,7 +13,7 @@ feedbackTextMaxLength = 5000
 
 data FeedbackPayload = FeedbackPayload
   { text :: String,
-    stars :: Integer
+    stars :: Maybe Integer
   }
   deriving (Eq, Show, Generic)
 
@@ -24,7 +24,7 @@ data Feedback = Feedback
   { id :: Integer,
     username :: String,
     text :: String,
-    stars :: Integer,
+    stars :: Maybe Integer,
     createdAt :: UTCTime
   }
   deriving (Eq, Show, Generic)

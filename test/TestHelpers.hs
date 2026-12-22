@@ -89,6 +89,7 @@ ensureTestSchema conn = do
     \)"
   _ <- execute_ conn "CREATE INDEX IF NOT EXISTS android_emails_email_idx ON android_emails(email)"
   applySqlFile conn "initdb/20_feedback.sql"
+  applySqlFile conn "initdb/35_feedback_optional_stars.sql"
   _ <- execute_ conn
     "CREATE TABLE IF NOT EXISTS anonymous_onboarding_progress (\
     \ onboarding_session_id VARCHAR(128) PRIMARY KEY,\

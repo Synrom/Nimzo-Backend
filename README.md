@@ -12,6 +12,12 @@ to the application database with `psql -v ON_ERROR_STOP=1 -f`. The migration
 excludes `Stockfish v17.1` and recalculates existing ranks. Fresh Docker databases
 apply it automatically.
 
+## Feedback migration
+
+Apply `initdb/35_feedback_optional_stars.sql` before deploying the settings
+feedback screen. It makes the star rating optional on `POST /feedback`; clients
+that still send one keep working. Fresh Docker databases apply it automatically.
+
 ## Deck search migration
 
 Before deploying the search relevance changes, apply
