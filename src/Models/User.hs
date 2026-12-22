@@ -42,6 +42,7 @@ data PublicUser = PublicUser
     premium :: Bool,
     xp :: Integer,
     streak :: Integer,
+    last_activity :: UTCTime,
     rank :: Integer,
     email :: String,
     verified :: Bool

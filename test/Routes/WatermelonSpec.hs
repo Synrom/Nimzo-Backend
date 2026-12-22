@@ -11,7 +11,7 @@ import Data.Aeson (Value(..))
 import qualified Data.Aeson as Aeson
 import qualified Data.Aeson.KeyMap as KeyMap
 import Data.String (fromString)
-import Data.Time (addUTCTime, getCurrentTime)
+import Data.Time (addUTCTime, diffUTCTime, getCurrentTime)
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Control.Monad (forM_)
 
@@ -289,7 +289,7 @@ spec = describe "Routes.Watermelon" $ do
               { user_card_views = TableChanges [] [reviewedCard] []
               , user_deck_views = TableChanges [] [] []
               }
-            pushParams = PushParams lastPulled 4 changeSet
+            pushParams = PushParams lastPulled 4 changeSet Nothing
             authUser = AUser username False now
 
         success <- expectRight =<< runTestApp conn (Routes.Watermelon.pushRoute authUser pushParams)
@@ -325,7 +325,7 @@ spec = describe "Routes.Watermelon" $ do
               { user_card_views = TableChanges [] [reviewedCard] []
               , user_deck_views = TableChanges [] [] []
               }
-            pushParams = PushParams lastPulled 4 changeSet
+            pushParams = PushParams lastPulled 4 changeSet Nothing
             authUser = AUser username False now
 
         success <- expectRight =<< runTestApp conn (Routes.Watermelon.pushRoute authUser pushParams)
@@ -333,6 +333,39 @@ spec = describe "Routes.Watermelon" $ do
         success.streak `shouldBe` 5
         storedUser <- expectJust =<< expectRight =<< runTestApp conn (Repo.User.findUsername username)
         storedUser.streak `shouldBe` 5
+
+    it "counts days studied offline once, even when the push is repeated" $ do
+      withCleanDb $ \conn -> do
+        let username = "offlinereview"
+            user = mkTestUser username "offlinereview@example.com" "password"
+            hour = 60 * 60
+        _ <- runTestApp conn $ Repo.User.insert user
+
+        now <- getCurrentTime
+        _ <- runTestApp conn $
+          execute
+            "UPDATE users SET streak = 4, last_activity = ? WHERE username = ?"
+            (addUTCTime (-72 * 60 * 60) now, username)
+
+        let lastPulled = floor $ utcTimeToPOSIXSeconds now - 10
+            changeSet = Changes
+              { user_card_views = TableChanges [] [] []
+              , user_deck_views = TableChanges [] [] []
+              }
+            authUser = AUser username False now
+            push ages = expectRight =<< runTestApp conn
+              (Routes.Watermelon.pushRoute authUser (PushParams lastPulled 5 changeSet (Just ages)))
+
+        first <- push [50 * hour, 26 * hour]
+        first.streak `shouldBe` 6
+        round (diffUTCTime now first.last_activity) `shouldSatisfy` (\age -> abs (age - 26 * hour) < 60)
+
+        repeated <- push [50 * hour + 1, 26 * hour + 1]
+        repeated.streak `shouldBe` 6
+
+    it "decodes review ages from the push payload" $ do
+      let payload = "{\"lastPulledAt\":1,\"reviewAges\":[90000,5],\"changes\":{\"user_card_views\":{\"created\":[],\"updated\":[],\"deleted\":[]},\"user_deck_views\":{\"created\":[],\"updated\":[],\"deleted\":[]}}}"
+      fmap reviewAges (Aeson.eitherDecode payload) `shouldBe` Right (Just [90000, 5])
 
     it "successfully pushes new user deck views" $ do
       withCleanDb $ \conn -> do
@@ -345,7 +378,7 @@ spec = describe "Routes.Watermelon" $ do
         let newDeck = mkTestUserDeckView "push_deck1" "pushuser" "Pushed Deck"
         let tableChanges = TableChanges [newDeck] [] []
         let changeSet = Changes { user_card_views = TableChanges [] [] [], user_deck_views = tableChanges }
-        let pushParams = PushParams lastPulled 4 changeSet
+        let pushParams = PushParams lastPulled 4 changeSet Nothing
 
         let authUser = AUser "pushuser" False now
         result <- runTestApp conn $ Routes.Watermelon.pushRoute authUser pushParams
@@ -373,7 +406,7 @@ spec = describe "Routes.Watermelon" $ do
         let newCard = mkTestUserCardView "card1" "pushuser2" "deck_for_cards" "e2e4 e7e5"
         let cardChanges = TableChanges [newCard] [] []
         let changeSet = Changes { user_card_views = cardChanges, user_deck_views = TableChanges [] [] [] }
-        let pushParams = PushParams lastPulled 4 changeSet
+        let pushParams = PushParams lastPulled 4 changeSet Nothing
 
         let authUser = AUser "pushuser2" False now
         result <- runTestApp conn $ Routes.Watermelon.pushRoute authUser pushParams
@@ -399,7 +432,7 @@ spec = describe "Routes.Watermelon" $ do
               { Repo.likelihood = Just 0.75 }
             cardChanges = TableChanges [newCard] [] []
             changeSet = Changes { user_card_views = cardChanges, user_deck_views = TableChanges [] [] [] }
-            pushParams = PushParams lastPulled 5 changeSet
+            pushParams = PushParams lastPulled 5 changeSet Nothing
             authUser = AUser "pushv5likelihood" False now
 
         success <- expectRight =<< runTestApp conn (Routes.Watermelon.pushRoute authUser pushParams)
@@ -423,7 +456,7 @@ spec = describe "Routes.Watermelon" $ do
               }
             authUser = AUser "pushv5missing" False now
 
-        success <- expectRight =<< runTestApp conn (Routes.Watermelon.pushRoute authUser (PushParams lastPulled 5 changeSet))
+        success <- expectRight =<< runTestApp conn (Routes.Watermelon.pushRoute authUser (PushParams lastPulled 5 changeSet Nothing))
         success.msg `shouldBe` "Synched successfully."
         [storedCard] <- expectRight =<< runTestApp conn (Repo.UserCardView.createdSince "pushv5missing" Nothing)
         storedCard.likelihood `shouldBe` Nothing
@@ -443,7 +476,7 @@ spec = describe "Routes.Watermelon" $ do
               { Repo.fen = Just longFen }
             cardChanges = TableChanges [newCard] [] []
             changeSet = Changes { user_card_views = cardChanges, user_deck_views = TableChanges [] [] [] }
-            pushParams = PushParams lastPulled 4 changeSet
+            pushParams = PushParams lastPulled 4 changeSet Nothing
             authUser = AUser "pushfenlong" False now
 
         result <- runTestApp conn $ Routes.Watermelon.pushRoute authUser pushParams
@@ -455,7 +488,7 @@ spec = describe "Routes.Watermelon" $ do
     it "decodes older push payloads without card fen" $ do
       let payload = "{\"lastPulledAt\":1,\"changes\":{\"user_card_views\":{\"created\":[{\"num_correct_trials\":0,\"next_request_at\":0,\"user_id\":\"legacyuser\",\"user_deck_id\":\"legacydeck\",\"id\":\"legacycard\",\"moves\":\"e2e4\",\"title\":\"Legacy Card\",\"color\":\"wh\"}],\"updated\":[],\"deleted\":[]},\"user_deck_views\":{\"created\":[],\"updated\":[],\"deleted\":[]}}}"
       case Aeson.eitherDecode payload of
-        Right (PushParams _ schemaVersion changes) -> do
+        Right (PushParams _ schemaVersion changes _) -> do
           schemaVersion `shouldBe` 4
           length changes.user_card_views.created `shouldBe` 1
           (head changes.user_card_views.created).fen `shouldBe` Nothing
@@ -484,7 +517,7 @@ spec = describe "Routes.Watermelon" $ do
               , user_deck_views = TableChanges [] [] []
               }
             authUser = AUser "compatlikelihood" False now
-        success <- expectRight =<< runTestApp conn (Routes.Watermelon.pushRoute authUser (PushParams lastPulled 4 changeSet))
+        success <- expectRight =<< runTestApp conn (Routes.Watermelon.pushRoute authUser (PushParams lastPulled 4 changeSet Nothing))
         success.msg `shouldBe` "Synched successfully."
 
         [storedCard] <- expectRight =<< runTestApp conn (Repo.UserCardView.createdSince "compatlikelihood" Nothing)
@@ -508,7 +541,7 @@ spec = describe "Routes.Watermelon" $ do
               { numCardsTotal = 10 }
         let tableChanges = TableChanges [] [updatedDeck] []
         let changeSet = Changes { user_card_views = TableChanges [] [] [], user_deck_views = tableChanges }
-        let pushParams = PushParams lastPulled 4 changeSet
+        let pushParams = PushParams lastPulled 4 changeSet Nothing
 
         let authUser = AUser "updateuser" False now
         result <- runTestApp conn $ Routes.Watermelon.pushRoute authUser pushParams
@@ -556,7 +589,7 @@ spec = describe "Routes.Watermelon" $ do
               , Models.color = Nothing
               }
         let changeSet = Changes { user_card_views = TableChanges [] [] [], user_deck_views = TableChanges [] [updatedDeck] [] }
-        let pushParams = PushParams lastPulled 4 changeSet
+        let pushParams = PushParams lastPulled 4 changeSet Nothing
         let authUser = AUser "compatuser" False now
 
         result <- runTestApp conn $ Routes.Watermelon.pushRoute authUser pushParams
@@ -588,7 +621,7 @@ spec = describe "Routes.Watermelon" $ do
         let deckChanges = TableChanges [] [] ["delete_deck"]
         let cardChanges = TableChanges [] [] []
         let changeSet = Changes { user_card_views = cardChanges, user_deck_views = deckChanges }
-        let pushParams = PushParams deletedAt 4 changeSet
+        let pushParams = PushParams deletedAt 4 changeSet Nothing
 
         let authUser = AUser "deleteuser" False now
         result <- runTestApp conn $ Routes.Watermelon.pushRoute authUser pushParams
@@ -624,7 +657,7 @@ spec = describe "Routes.Watermelon" $ do
         let deckChanges = TableChanges [] [] ["delete_deck"]
         let cardChanges = TableChanges [] [] ["card1"]
         let changeSet = Changes { user_card_views = cardChanges, user_deck_views = deckChanges }
-        let pushParams = PushParams deletedAt 4 changeSet
+        let pushParams = PushParams deletedAt 4 changeSet Nothing
         let authUser = AUser "deleteuser" False now
         result <- runTestApp conn $ Routes.Watermelon.pushRoute authUser pushParams
         success <- expectRight result
@@ -655,7 +688,7 @@ spec = describe "Routes.Watermelon" $ do
               , user_deck_views = TableChanges [] [] ["same_deck_id"]
               }
         let authUser = AUser "recreatedeck" False now
-        deleteResult <- runTestApp conn $ Routes.Watermelon.pushRoute authUser (PushParams deletedAt 4 deleteChanges)
+        deleteResult <- runTestApp conn $ Routes.Watermelon.pushRoute authUser (PushParams deletedAt 4 deleteChanges Nothing)
         _ <- expectRight deleteResult
 
         let recreatedDeck = mkTestUserDeckView "same_deck_id" "recreatedeck" "Recreated Deck"
@@ -663,7 +696,7 @@ spec = describe "Routes.Watermelon" $ do
               { user_card_views = TableChanges [] [] []
               , user_deck_views = TableChanges [recreatedDeck] [] []
               }
-        recreateResult <- runTestApp conn $ Routes.Watermelon.pushRoute authUser (PushParams deletedAt 4 recreateChanges)
+        recreateResult <- runTestApp conn $ Routes.Watermelon.pushRoute authUser (PushParams deletedAt 4 recreateChanges Nothing)
         recreateErr <- expectLeft recreateResult
         case recreateErr of
           Internal msg -> msg `shouldBe` "{\"msg\":\"Cannot recreate a deleted deck id.\"}"
@@ -687,7 +720,7 @@ spec = describe "Routes.Watermelon" $ do
         let deckChanges = TableChanges [] [] ["missing_deck"]
         let cardChanges = TableChanges [] [] ["missing_card"]
         let changeSet = Changes { user_card_views = cardChanges, user_deck_views = deckChanges }
-        let pushParams = PushParams deletedAt 4 changeSet
+        let pushParams = PushParams deletedAt 4 changeSet Nothing
         let authUser = AUser "missingdelete" False now
 
         result <- runTestApp conn $ Routes.Watermelon.pushRoute authUser pushParams
@@ -714,7 +747,7 @@ spec = describe "Routes.Watermelon" $ do
         let someoneDeck = mkTestUserDeckView "deck_other" "user2" "Not My Deck"
         let tableChanges = TableChanges [someoneDeck] [] []
         let changeSet = Changes { user_card_views = TableChanges [] [] [], user_deck_views = tableChanges }
-        let pushParams = PushParams lastPulled 4 changeSet
+        let pushParams = PushParams lastPulled 4 changeSet Nothing
 
         let authUser = AUser "user1" False now
         result <- runTestApp conn $ Routes.Watermelon.pushRoute authUser pushParams
@@ -737,7 +770,7 @@ spec = describe "Routes.Watermelon" $ do
         let updatedDeck = mkTestUserDeckView "deck_conflict" "conflictuser" "My Update"
         let tableChanges = TableChanges [] [updatedDeck] []
         let changeSet = Changes { user_card_views = TableChanges [] [] [], user_deck_views = tableChanges }
-        let pushParams = PushParams beforeCreation 4 changeSet
+        let pushParams = PushParams beforeCreation 4 changeSet Nothing
 
         now <- getCurrentTime
         let authUser = AUser "conflictuser" False now

@@ -18,6 +18,7 @@ module Routes.Watermelon where
 
 import Data.Proxy
 import Data.Aeson (Value, object, (.=), toJSON)
+import Data.Maybe (fromMaybe)
 import Data.Time.Clock
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds, getPOSIXTime)
 import Servant (type (:<|>) (..), ServerError(..), err404, err401, type (:>), ReqBody, JSON, QueryParam, Post, Get, Patch, Capture)
@@ -250,13 +251,15 @@ validateOwnership user changes =
          all ((== who) . Models.UserCardView.userId) allUCVs
       && all ((== who) . Models.UserDeckView.userId) allUDVs
 
-updateUser :: [UserCardView] -> String -> AppM User
-updateUser cards username = do
+updateUser :: [UserCardView] -> Maybe [Integer] -> String -> AppM User
+updateUser cards reviewAges username = do
   olduser <- orThrow unauthorized =<< User.findUsername username
-  let active = not (null cards)
+  now <- liftIO getCurrentTime
+  let ages = fromMaybe [0 | not (null cards)] reviewAges
+      active = not (null cards && null ages)
   if active 
     then do
-      User.updateXP (arrayLength cards) olduser
+      User.updateXP (arrayLength cards) (User.reviewTimes now ages) olduser
     else do
       pure olduser
 
@@ -281,7 +284,7 @@ reportInfeasibleCardCreated now lastPulledAt proposalCard = do
 
 
 pushRoute :: AuthenticatedUser -> PushParams -> AppM Success
-pushRoute user PushParams {lastPulledAt, changes} = do
+pushRoute user PushParams {lastPulledAt, changes, reviewAges} = do
   let since = intToTime lastPulledAt
   validateOwnership user changes
   recreatedDeletedDecks <- mapM (UserDeckView.wasDeleted user.username . (.udvId)) changes.user_deck_views.created
@@ -295,14 +298,14 @@ pushRoute user PushParams {lastPulledAt, changes} = do
   ensureM mergeError $ neitherM [
     UserDeckView.modified user.username since udvitems,
     UserCardView.modified user.username since ucvitems ]
-  User {xp, streak} <- updateUser changes.user_card_views.updated user.username
+  User {xp, streak, last_activity} <- updateUser changes.user_card_views.updated reviewAges user.username
   mapM_ (UserDeckView.insertOrUpdate since) udvitems
   mapM_ (UserCardView.insertOrUpdate since) ucvitems
   mapM_ (UserCardView.delete user.username since) changes.user_card_views.deleted
   mapM_ (UserDeckView.delete user.username since) changes.user_deck_views.deleted
   -- TODO: do these as a background task
   mapM_ (Deck.insertOrUpdate . UserDeckView.userDeckToDeck) $ filter UserDeckView.authored udvitems
-  pure $ Success xp streak "Synched successfully."
+  pure $ Success xp streak last_activity "Synched successfully."
 
 server :: AuthResult AuthenticatedUser -> Server
 server (Authenticated user) = 

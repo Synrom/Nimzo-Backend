@@ -8,13 +8,13 @@ module Repo.UserSpec (spec) where
 import Test.Hspec
 import Data.Maybe (isJust, isNothing)
 import qualified Data.Text as T
-import Data.Time (getCurrentTime)
+import Data.Time (UTCTime, addUTCTime, getCurrentTime)
 
 import TestHelpers
 import Repo.User
 import qualified Repo.Rank
 import qualified Repo.UserIdentity
-import Models.User
+import Models.User hiding (PublicUser(..))
 import Models.Rank (Direction(..), RankQuery(..))
 import Models.UserIdentity (UserIdentity(..))
 import App.Auth (hashWithSalt)
@@ -143,7 +143,7 @@ spec = describe "Repo.User" $ do
         _ <- expectRight =<< runTestApp conn (Repo.User.insert $ mkTestUser "rank-user-a" "rank-a@example.com" "password")
         _ <- expectRight =<< runTestApp conn (Repo.User.insert $ mkTestUser "rank-user-b" "rank-b@example.com" "password")
         stockfish <- expectRight =<< runTestApp conn (Repo.User.insert $ mkTestUser "Stockfish v17.1" "stockfish@example.com" "password")
-        _ <- expectRight =<< runTestApp conn (Repo.User.updateXP 100 stockfish)
+        _ <- expectRight =<< runTestApp conn (Repo.User.updateXP 100 [] stockfish)
 
         ranked <- expectRight =<< runTestApp conn (Repo.Rank.listRank $ RankQuery 0 2 Down)
         ranked `shouldBe` [UserXP "rank-user-a" 10 1, UserXP "rank-user-b" 10 2]
@@ -151,7 +151,7 @@ spec = describe "Repo.User" $ do
         Just user <- expectRight =<< runTestApp conn (Repo.User.findUsername "rank-user-b")
         user.rank `shouldBe` 2
 
-        _ <- expectRight =<< runTestApp conn (Repo.User.updateXP 1 user)
+        _ <- expectRight =<< runTestApp conn (Repo.User.updateXP 1 [] user)
         first <- expectRight =<< runTestApp conn (Repo.Rank.listRank $ RankQuery 0 1 Down)
         first `shouldBe` [UserXP "rank-user-b" 20 1]
 
@@ -169,10 +169,11 @@ spec = describe "Repo.User" $ do
   describe "updateXP" $ do
     it "updates user XP based on number of cards" $ do
       withCleanDb $ \conn -> do
+        now <- getCurrentTime
         let user = mkTestUser "xpuser" "xp@example.com" "hashedpassword"
         inserted <- expectRight =<< runTestApp conn (Repo.User.insert user)
 
-        result <- runTestApp conn $ Repo.User.updateXP 5 inserted
+        result <- runTestApp conn $ Repo.User.updateXP 5 [now] inserted
         updated <- expectRight result
 
         updated.xp `shouldSatisfy` (> 0)
@@ -186,7 +187,7 @@ spec = describe "Repo.User" $ do
         inserted <- expectRight =<< runTestApp conn (Repo.User.insert user)
 
         -- Sleep briefly to ensure time has passed
-        result <- runTestApp conn $ Repo.User.updateXP 3 inserted
+        result <- runTestApp conn $ Repo.User.updateXP 3 [now] inserted
         updated <- expectRight result
 
         updated.streak `shouldBe` 1
@@ -255,6 +256,47 @@ spec = describe "Repo.User" $ do
 
       updated.streak `shouldBe` 5
       updated.last_activity `shouldBe` now
+
+  describe "applyReviews" $ do
+    let lastActivity = read "2026-07-20 08:00:00 UTC" :: UTCTime
+        hoursLater hours = addUTCTime (hours * 60 * 60) lastActivity
+        user = (mkTestUser "offline" "offline@example.com" "password")
+          { Models.User.streak = 4
+          , last_activity = lastActivity
+          }
+
+    it "counts every day studied offline, whatever order the reviews arrive in" $ do
+      let updated = applyReviews (map hoursLater [72, 24, 48.1, 24.1, 48]) user
+
+      updated.streak `shouldBe` 7
+      updated.last_activity `shouldBe` hoursLater 72
+
+    it "dates the streak by the review, not by the sync" $ do
+      let updated = applyReviews [hoursLater 1] user
+
+      updated.streak `shouldBe` 4
+      updated.last_activity `shouldBe` hoursLater 1
+
+    it "does not count the same reviews twice" $ do
+      let reviews = map hoursLater [24, 48]
+          once = applyReviews reviews user
+
+      applyReviews reviews once `shouldBe` once
+
+    it "ignores reviews from before the last counted activity" $ do
+      applyReviews [hoursLater (-24)] user `shouldBe` user
+
+    it "starts a zero streak from reviews made before the account existed" $ do
+      let updated = applyReviews (map hoursLater [-26, -2]) user { Models.User.streak = 0 }
+
+      updated.streak `shouldBe` 2
+      updated.last_activity `shouldBe` hoursLater (-2)
+
+  describe "reviewTimes" $ do
+    it "clamps future reviews to now and drops implausibly old ones" $ do
+      let now = read "2026-07-29 08:00:00 UTC"
+
+      reviewTimes now [-3600, 60, 31 * 24 * 60 * 60] `shouldBe` [now, addUTCTime (-60) now]
 
   describe "password hashing" $ do
     it "hashes password with salt correctly" $ do

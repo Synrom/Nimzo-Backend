@@ -41,16 +41,26 @@ while offline.
      modified server-side after the client's `lastPulledAt`
      (`neitherM [UserDeckView.modified ..., UserCardView.modified ...]`),
   6. updates the user's XP/streak via `updateUser` (only if there are updated
-     card views in the batch — see `Repo/User.hs`),
+     card views or `reviewAges` in the batch — see `Repo/User.hs`),
   7. applies inserts/updates/deletes to `user_card_views` and `user_deck_views`,
   8. as a TODO-flagged side effect, upserts any authored decks into the public
      `decks` catalog.
 - `server` — wires `pullRouteVersioned`/`pushRoute` behind JWT auth; falls back
   to `Unauthorized "No access."` for unauthenticated requests.
 
-Key invariant: **`pushRoute` only calls `User.updateXP` (and therefore only
-touches the streak) when `changes.user_card_views.updated` is non-empty** —
-newly *created* card views alone do not advance the streak.
+`reviewAges` is an optional list with the age in seconds of every card review
+since the client's last successful push. It lets the server date reviews done
+offline: each day studied without a connection counts, and `last_activity` is
+the time of the last review rather than the time of the sync. Ages are relative
+to the moment of sending, so a wrong device clock does not matter. When the
+field is missing (older apps, the web app) updated card views count as one
+review happening now. `POST changes/push` and `GET /user` both return
+`last_activity`, which clients use to show a frozen streak.
+
+Key invariant: **`pushRoute` only touches the streak when the push carries
+`reviewAges`, or when it has no such field and
+`changes.user_card_views.updated` is non-empty** — newly *created* card views
+alone do not advance the streak.
 
 ## src/Repo/User.hs
 
@@ -77,8 +87,11 @@ Database access for the `users` table (login/lookup, XP, streak).
     `pushRoute` never *decreases* a streak — it only ever holds steady or
     increments. Resetting streaks after a missed deadline is intended to be
     handled by a separate cron job (not yet implemented as of this doc).
-  - `nextStreakStamp` is the `IO` wrapper that supplies `getCurrentTime`.
-- `updateXP :: Integer -> User -> AppM User` — applies `nextStreakStamp`, adds
+- `reviewTimes` / `applyReviews` — turn the reported review ages into times and
+  replay them through `nextStreakStampAt` in order. Reviews at or before
+  `last_activity` are skipped, so a push repeated after a lost response does not
+  count twice.
+- `updateXP :: Integer -> [UTCTime] -> User -> AppM User` — applies `applyReviews`, adds
   XP via `calcXp nrCards streakedUser.streak` (streak affects the XP
   multiplier — see `Repo/Xp.hs`, not yet read in full), and persists
   `streak`, `last_activity`, `xp` in one `UPDATE ... RETURNING` query.
