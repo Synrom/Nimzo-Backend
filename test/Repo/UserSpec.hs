@@ -235,7 +235,7 @@ spec = describe "Repo.User" $ do
 
       (nextStreakStampAt now user).streak `shouldBe` 5
 
-    it "still increments after more than 48 hours (deadline resets are handled elsewhere, e.g. a cron job)" $ do
+    it "restarts at one after more than 48 hours" $ do
       let lastActivity = read "2026-07-27 07:59:59 UTC"
           now = read "2026-07-29 08:00:00 UTC"
           user = (mkTestUser "expiredstreak" "expiredstreak@example.com" "password")
@@ -243,19 +243,7 @@ spec = describe "Repo.User" $ do
             , last_activity = lastActivity
             }
 
-      (nextStreakStampAt now user).streak `shouldBe` 5
-
-    it "only increments by one no matter how many days have passed" $ do
-      let lastActivity = read "2026-06-01 08:00:00 UTC"
-          now = read "2026-07-29 08:00:00 UTC"
-          user = (mkTestUser "longgap" "longgap@example.com" "password")
-            { Models.User.streak = 4
-            , last_activity = lastActivity
-            }
-          updated = nextStreakStampAt now user
-
-      updated.streak `shouldBe` 5
-      updated.last_activity `shouldBe` now
+      (nextStreakStampAt now user).streak `shouldBe` 1
 
   describe "applyReviews" $ do
     let lastActivity = read "2026-07-20 08:00:00 UTC" :: UTCTime
@@ -270,6 +258,13 @@ spec = describe "Repo.User" $ do
 
       updated.streak `shouldBe` 7
       updated.last_activity `shouldBe` hoursLater 72
+
+    it "restarts after a missed day between offline reviews" $ do
+      (applyReviews (map hoursLater [24, 73, 97]) user).streak `shouldBe` 2
+
+    it "keeps a streak that was saved offline in time but synced late" $ do
+      -- Synced days later: only the time of the review matters.
+      (applyReviews [hoursLater 47] user).streak `shouldBe` 5
 
     it "dates the streak by the review, not by the sync" $ do
       let updated = applyReviews [hoursLater 1] user

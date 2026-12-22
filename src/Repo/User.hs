@@ -91,7 +91,7 @@ findEmail email = listToMaybe <$> runQuery query (Only email)
 
 nextStreakStampAt :: UTCTime -> User -> User
 nextStreakStampAt now olduser
-  | olduser.streak == 0 =
+  | olduser.streak == 0 || elapsed > streakLossInterval =
       olduser {streak = 1, last_activity = now}
   | elapsed >= streakIncrementInterval =
       olduser {streak = olduser.streak + 1, last_activity = now}
@@ -100,6 +100,7 @@ nextStreakStampAt now olduser
   where
     elapsed = diffUTCTime now olduser.last_activity
     streakIncrementInterval = 12 * 60 * 60
+    streakLossInterval = 48 * 60 * 60
 
 -- | Turns the review ages a client reports into points in time. Reviews from
 -- the future count as now, and reviews older than 'maxReviewAge' are dropped.

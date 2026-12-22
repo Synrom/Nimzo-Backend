@@ -79,14 +79,14 @@ Database access for the `users` table (login/lookup, XP, streak).
   - `streak == 0` → bump to `1` and stamp `last_activity = now` (handles a
     brand-new user's first review; without this, a fresh user reviewing
     within 12h of signup would never leave streak 0).
-  - `elapsed >= 12h` since `last_activity` → increment streak by 1, stamp
+  - `elapsed` from 12h to 48h since `last_activity` → increment streak by 1, stamp
     `last_activity`.
   - otherwise (< 12h) → leave streak untouched, just stamp `last_activity`.
-  - **There is no longer a "lapsed streak" branch.** Previously, `elapsed >
-    48h` reset the streak to `1`; that branch was removed so that
-    `pushRoute` never *decreases* a streak — it only ever holds steady or
-    increments. Resetting streaks after a missed deadline is intended to be
-    handled by a separate cron job (not yet implemented as of this doc).
+  - `elapsed > 48h` → the streak was lost and restarts at `1`. `elapsed` is
+    measured between reviews, so a review done offline in time saves the
+    streak however late it is synced. A cron job that resets streaks would
+    break this. Until the next review the stored streak is unchanged, and
+    clients use `last_activity` to show it as lost.
 - `reviewTimes` / `applyReviews` — turn the reported review ages into times and
   replay them through `nextStreakStampAt` in order. Reviews at or before
   `last_activity` are skipped, so a push repeated after a lost response does not
@@ -106,9 +106,7 @@ Covers `insert` (success + duplicate username/email failure), `find`,
 and a dedicated `nextStreakStampAt` block that exercises the pure streak
 transition function directly with fixed `read "..."`-literal timestamps:
 zero-streak startup, exact-12h increment, sub-12h no-op (but `last_activity`
-still updates), exact-48h increment, and — after this session's change —
-confirmation that streaks keep incrementing (rather than resetting) no matter
-how long the gap since last activity is. Also covers password hashing
+still updates), exact-48h increment, and a restart at 1 beyond 48h. Also covers password hashing
 determinism/uniqueness via `hashWithSalt`.
 
 ## Gaps — not yet documented here
