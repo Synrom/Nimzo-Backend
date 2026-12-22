@@ -39,6 +39,7 @@ library
       Models.UserDeckView,
       Models.Watermelon,
       Models.StreakNotification,
+      Models.NotificationDelivery,
       App.Error,
       App.Options,
       App.Mail,
@@ -70,6 +71,7 @@ library
       Repo.UserCardView,
       Repo.UserDeckView,
       Repo.StreakNotification,
+      Repo.NotificationDelivery,
       Routes.Deck,
       Routes.User,
       Routes.Android,
@@ -79,6 +81,7 @@ library
       Routes.Watermelon,
       Routes.Auth,
       Routes.StreakNotification,
+      Routes.NotificationDelivery,
       Worker.StreakNotification,
   build-depends: base >=4.14 && <5,
                     servant, 
@@ -175,7 +178,8 @@ test-suite Tests
       Routes.ExperimentSpec,
       Routes.UserSpec,
       Routes.WatermelonSpec,
-      Routes.StreakNotificationSpec
+      Routes.StreakNotificationSpec,
+      Routes.NotificationDeliverySpec
     hs-source-dirs:
       test
     build-depends:  servant,

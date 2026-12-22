@@ -64,6 +64,7 @@ import qualified Routes.OnboardingTelemetry as OnboardingTelemetry
 import qualified Routes.Onboarding as Onboarding
 import qualified Routes.Experiment as Experiment
 import qualified Routes.StreakNotification as StreakNotification
+import qualified Routes.NotificationDelivery as NotificationDelivery
 
 type SecureAPI =
   Watermelon.API
@@ -76,6 +77,7 @@ type API =
   Auth '[JWT] AuthenticatedUser :> SecureAPI
     :<|> Onboarding.PublicAPI
     :<|> OnboardingTelemetry.API
+    :<|> NotificationDelivery.API
     :<|> Experiment.API
     :<|> AndroidRoutes.API
     :<|> AuthRoutes.API
