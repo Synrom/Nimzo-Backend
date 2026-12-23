@@ -149,6 +149,7 @@ ensureTestSchema conn = do
   feedMigration <- readFile "initdb/32_library_feed.sql"
   _ <- execute_ conn (fromString $ T.unpack $ T.replace "CONCURRENTLY " "" $ T.pack feedMigration)
   applySqlFile conn "initdb/33_library_trial_starts.sql"
+  applySqlFile conn "initdb/36_deck_starting_fen.sql"
   _ <- execute_ conn
     "ALTER TABLE decks \
     \ADD COLUMN IF NOT EXISTS search_vector tsvector \
