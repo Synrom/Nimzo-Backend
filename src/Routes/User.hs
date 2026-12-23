@@ -71,7 +71,7 @@ saveFeedback username payload = do
   let normalizedText = trim payload.text
   ensure invalidFeedback (not (null normalizedText))
   ensure invalidFeedback (length normalizedText <= feedbackTextMaxLength)
-  ensure invalidFeedback (payload.stars >= 1 && payload.stars <= 5)
+  ensure invalidFeedback (all (\stars -> stars >= 1 && stars <= 5) payload.stars)
   _ <- FeedbackRepo.insert username (FeedbackPayload normalizedText payload.stars)
   return $ Msg "Successfully saved feedback."
 
