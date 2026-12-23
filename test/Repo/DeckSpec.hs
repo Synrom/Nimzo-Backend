@@ -268,6 +268,41 @@ spec = describe "Repo.Deck" $ do
         deck.rating `shouldBe` Just 5.0
         deck.ratingCount `shouldBe` 1
         deck.downloadCount `shouldBe` 2
+        deck.previewFen `shouldBe` Nothing
+
+    it "previews decks of custom positions by their first starting FEN" $ do
+      withCleanDb $ \conn -> do
+        _ <- runTestApp conn $ Repo.User.insert (mkTestUser "fenauthor" "fenauthor@example.com" "password")
+        let lucena = "1K6/1P1k4/8/8/8/8/r7/2R5 w - - 0 1"
+            philidor = "4k3/7R/r7/3KP3/8/8/8/8 b - - 0 1"
+            standard = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            middlegame = "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
+            addDeck udvId name = do
+              _ <- execute "INSERT INTO user_deck_views (id, user_id, name, is_public, num_cards_total, is_author) VALUES (?, ?, ?, ?, ?, ?)"
+                (udvId :: String, "fenauthor" :: String, name :: String, True, 0 :: Integer, True)
+              _ <- Repo.Deck.insertOrUpdate (mkTestDeck 0 name "fenauthor" udvId) { Models.Deck.color = Just "w", Models.Deck.numCardsTotal = 0 }
+              return ()
+            addCard cardId udvId moves fen = do
+              _ <- execute "INSERT INTO user_card_views (id, user_id, user_deck_id, moves, title, color, fen, next_request) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                (cardId :: String, "fenauthor" :: String, udvId :: String, moves :: String, "Card" :: String, "w" :: String, fen :: Maybe String, 0 :: Integer)
+              return ()
+        _ <- expectRight =<< runTestApp conn (do
+          addDeck "udv_rook" "Fenpreview Rook"
+          addCard "z_first" "udv_rook" "Rd1+ Ke7" (Just lucena)
+          addCard "a_second" "udv_rook" "Rd1+ Ke6" (Just philidor)
+          addDeck "udv_mate" "Fenpreview Mate"
+          addCard "mate_1" "udv_mate" "Qxf7#" (Just middlegame)
+          addDeck "udv_mixed" "Fenpreview Mixed"
+          addCard "mixed_1" "udv_mixed" "Rd1+ Ke7" (Just lucena)
+          addCard "mixed_2" "udv_mixed" "e4 e5" (Just standard)
+          addCard "mixed_3" "udv_mixed" "Rd1+ Ke6" (Just philidor))
+
+        found <- expectRight =<< runTestApp conn (Repo.Deck.search (Just "Fenpreview"))
+        let summary name = [(d.previewMoves, d.previewFen, d.repertoire) | d <- found, d.name == name]
+        -- "Rd1+" must never reach previewMoves: it is illegal from the initial position.
+        summary "Fenpreview Rook" `shouldBe` [("", Just lucena, "Endgame")]
+        summary "Fenpreview Mate" `shouldBe` [("", Just middlegame, "Custom positions")]
+        fmap (\(_, fen, label) -> (fen, label)) (summary "Fenpreview Mixed") `shouldBe` [(Nothing, "White repertoire")]
 
   describe "searchInstant" $ do
     it "handles punctuation-heavy queries without SQL tsquery syntax errors" $ do

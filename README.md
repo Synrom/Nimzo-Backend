@@ -28,6 +28,16 @@ search; words discarded by English must also match literally in the title or
 description. Downloads, rating and deck ID break relevance ties. Instant search
 returns at most ten title matches; full search includes description matches.
 
+## Endgame deck previews
+
+Before deploying the search code that returns `previewFen`, apply
+`initdb/36_deck_starting_fen.sql` with `psql -v ON_ERROR_STOP=1 -f`. It stores
+the starting position of a deck's first custom-position card on the deck and
+stops such cards from contributing to `previewMoves`, which clients replay from
+the initial position. Upload endgame decks only after this is live: released app
+versions throw on an illegal preview move. Fresh Docker databases apply it
+automatically.
+
 ## Streak notification worker
 
 Apply `initdb/23_streak_live_activity_notifications.sql` and
