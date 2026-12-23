@@ -17,6 +17,7 @@ import qualified Routes.ExperimentSpec
 import qualified Routes.UserSpec
 import qualified Routes.WatermelonSpec
 import qualified Routes.StreakNotificationSpec
+import qualified Routes.NotificationDeliverySpec
 
 main :: IO ()
 main = hspec spec
@@ -38,3 +39,4 @@ spec = do
     describe "User Routes" Routes.UserSpec.spec
     describe "Watermelon Sync Routes" Routes.WatermelonSpec.spec
     describe "Streak Notification Routes" Routes.StreakNotificationSpec.spec
+    describe "Notification Delivery Routes" Routes.NotificationDeliverySpec.spec

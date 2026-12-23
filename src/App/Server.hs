@@ -28,6 +28,7 @@ import qualified Routes.OnboardingTelemetry as OnboardingTelemetry
 import qualified Routes.Onboarding as Onboarding
 import qualified Routes.Experiment as Experiment
 import qualified Routes.StreakNotification as StreakNotification
+import qualified Routes.NotificationDelivery as NotificationDelivery
 import App.Auth (AuthenticatedUser)
 
 secureServerT :: AuthResult AuthenticatedUser -> ServerT SecureAPI AppM
@@ -39,7 +40,7 @@ secureServerT auth =
   :<|> StreakNotification.server auth
 
 serverT :: ServerT API AppM
-serverT = secureServerT :<|> Onboarding.publicServer :<|> OnboardingTelemetry.server :<|> Experiment.server :<|> AndroidRoutes.server :<|> AuthRoutes.server :<|> DeckRoutes.server
+serverT = secureServerT :<|> Onboarding.publicServer :<|> OnboardingTelemetry.server :<|> NotificationDelivery.server :<|> Experiment.server :<|> AndroidRoutes.server :<|> AuthRoutes.server :<|> DeckRoutes.server
 
 mkServer :: Env -> Servant.Server API
 mkServer env = hoistServerWithContext api (Proxy :: Proxy '[JWTSettings, CookieSettings]) (nt env) serverT

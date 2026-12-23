@@ -54,6 +54,22 @@ The worker requires `APNS_TEAM_ID`, `APNS_KEY_ID`,
 `APNS_DEFAULT_ENVIRONMENT` to `sandbox` or `production`; each stored
 ActivityKit token's own environment remains authoritative for delivery.
 
+## Notification click rates
+
+Apply `initdb/34_notification_deliveries.sql` before releasing an app version
+that reports notifications. The app then sends its planned, shown and clicked
+reminders to `PUT /notifications/deliveries`. Read the results with:
+
+```sql
+SELECT * FROM notification_click_rates ORDER BY shown DESC;
+```
+
+`shown` counts reminders whose time has passed, including those of people who
+never reopened the app. It is an estimate, because neither iOS nor Android
+tells the app that a reminder was seen: a reminder still counts when the phone
+was off or the app had been deleted. `notification_deliveries` holds the single
+reminders. On iOS its `installation_id` matches `ios_notification_installations`.
+
 ## SQL test coverage
 
 Run the test suite with HPC and require every SQL statement line in `src/` to

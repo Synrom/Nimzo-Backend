@@ -55,6 +55,7 @@ withTestDb = bracket mkTestConn close
 -- | Clean all tables in the test database
 cleanTestDb :: Connection -> IO ()
 cleanTestDb conn = do
+  _ <- execute_ conn "DELETE FROM notification_deliveries"
   _ <- execute_ conn "DELETE FROM notification_jobs"
   _ <- execute_ conn "DELETE FROM streak_live_activities"
   _ <- execute_ conn "DELETE FROM streak_notification_schedules"
@@ -81,6 +82,7 @@ ensureTestSchema conn = do
   applySqlFile conn "initdb/31_onboarding_interactions.sql"
   applySqlFile conn "initdb/23_streak_live_activity_notifications.sql"
   applySqlFile conn "initdb/24_locally_scheduled_live_activities.sql"
+  applySqlFile conn "initdb/34_notification_deliveries.sql"
   _ <- execute_ conn
     "CREATE TABLE IF NOT EXISTS android_emails (\
     \ id SERIAL PRIMARY KEY,\
