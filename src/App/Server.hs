@@ -28,6 +28,7 @@ import qualified Routes.OnboardingTelemetry as OnboardingTelemetry
 import qualified Routes.Onboarding as Onboarding
 import qualified Routes.Experiment as Experiment
 import qualified Routes.StreakNotification as StreakNotification
+import qualified Routes.ReelCashback as ReelCashback
 import App.Auth (AuthenticatedUser)
 
 secureServerT :: AuthResult AuthenticatedUser -> ServerT SecureAPI AppM
@@ -37,6 +38,7 @@ secureServerT auth =
   :<|> Onboarding.secureServer auth
   :<|> DeckRoutes.secureServer auth
   :<|> StreakNotification.server auth
+  :<|> ReelCashback.server auth
 
 serverT :: ServerT API AppM
 serverT = secureServerT :<|> Onboarding.publicServer :<|> OnboardingTelemetry.server :<|> Experiment.server :<|> AndroidRoutes.server :<|> AuthRoutes.server :<|> DeckRoutes.server

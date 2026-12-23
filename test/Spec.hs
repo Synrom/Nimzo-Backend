@@ -14,6 +14,7 @@ import qualified Routes.AndroidSpec
 import qualified Routes.AuthSpec
 import qualified Routes.DeckSpec
 import qualified Routes.ExperimentSpec
+import qualified Routes.ReelCashbackSpec
 import qualified Routes.UserSpec
 import qualified Routes.WatermelonSpec
 import qualified Routes.StreakNotificationSpec
@@ -35,6 +36,7 @@ spec = do
     describe "Auth Routes" Routes.AuthSpec.spec
     describe "Deck Routes" Routes.DeckSpec.spec
     describe "Experiment Routes" Routes.ExperimentSpec.spec
+    describe "Reel Cashback Routes" Routes.ReelCashbackSpec.spec
     describe "User Routes" Routes.UserSpec.spec
     describe "Watermelon Sync Routes" Routes.WatermelonSpec.spec
     describe "Streak Notification Routes" Routes.StreakNotificationSpec.spec

@@ -7,10 +7,11 @@ import Configuration.Dotenv (load, parseFile)
 import qualified Data.Text as T
 import qualified Data.Text.Lazy as TL
 import Control.Monad.Reader
-import Network.Mail.Mime (htmlPart)
+import Network.Mail.Mime (htmlPart, plainPart)
 import Network.Mail.SMTP (Address (Address), sendMailWithLoginTLS, simpleMail)
 import qualified System.Environment as Env
 import Repo.Classes
+import Models.ReelCashback (ReelCashbackClaim(..))
 import App.AppM (AppM(..))
 import App.Env (Env(..))
 import App.Config (MailConfiguration(..))
@@ -226,3 +227,38 @@ sendAndroidEmailNotification addedEmail = do
             \ </html>"
       notificationMail = simpleMail from_address to_address cc bcc subject [body]
     sendMail notificationMail
+
+-- | Tells the Nimzo mailbox about a new claim, so it can be checked and paid by
+-- hand. Plain text, because the claimant typed the link and the address.
+sendReelCashbackNotification :: MonadMail m => String -> String -> ReelCashbackClaim -> [Integer] -> m ()
+sendReelCashbackNotification claimant paypalEmail claim earlierPercents = do
+  auth <- mailCfg
+  unless auth.test $ do
+    let
+      from_address = Address (Just auth.name) auth.mail
+      to_address = [Address Nothing auth.mail]
+      subject = "New reel cashback claim: " <> T.pack (show claim.reward_percent) <> "%"
+      earlierNote
+        | null earlierPercents = []
+        | otherwise =
+            [ "This person already has an open or paid "
+                ++ show (maximum earlierPercents)
+                ++ "% claim. Only pay the difference."
+            ]
+      body =
+        plainPart $
+          TL.pack $
+            unlines $
+              [ "Claim number: " ++ show claim.id,
+                "Username: " ++ claimant,
+                "Reel: " ++ claim.reel_url,
+                "Views they entered: " ++ show claim.claimed_views,
+                "Cashback: " ++ show claim.reward_percent ++ "% of one subscription payment",
+                "PayPal: " ++ paypalEmail
+              ]
+                ++ earlierNote
+                ++ [ "",
+                     "Before paying, open the reel and check the views, the Nimzo tag and the ad label.",
+                     "Then look up the username in RevenueCat to see what they paid."
+                   ]
+    sendMail $ simpleMail from_address to_address [] [] subject [body]

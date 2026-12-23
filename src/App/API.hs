@@ -64,6 +64,7 @@ import qualified Routes.OnboardingTelemetry as OnboardingTelemetry
 import qualified Routes.Onboarding as Onboarding
 import qualified Routes.Experiment as Experiment
 import qualified Routes.StreakNotification as StreakNotification
+import qualified Routes.ReelCashback as ReelCashback
 
 type SecureAPI =
   Watermelon.API
@@ -71,6 +72,7 @@ type SecureAPI =
   :<|> Onboarding.SecureAPI
   :<|> DeckRoutes.SecureAPI
   :<|> StreakNotification.API
+  :<|> ReelCashback.API
 
 type API =
   Auth '[JWT] AuthenticatedUser :> SecureAPI

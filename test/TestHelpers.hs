@@ -61,6 +61,7 @@ cleanTestDb conn = do
   _ <- execute_ conn "DELETE FROM ios_notification_installations"
   _ <- execute_ conn "DELETE FROM android_emails"
   _ <- execute_ conn "DELETE FROM feedback"
+  _ <- execute_ conn "DELETE FROM reel_cashback_claims"
   _ <- execute_ conn "DELETE FROM experiment_events"
   _ <- execute_ conn "DELETE FROM experiment_assignments"
   _ <- execute_ conn "DELETE FROM anonymous_onboarding_progress"
@@ -89,6 +90,7 @@ ensureTestSchema conn = do
     \)"
   _ <- execute_ conn "CREATE INDEX IF NOT EXISTS android_emails_email_idx ON android_emails(email)"
   applySqlFile conn "initdb/20_feedback.sql"
+  applySqlFile conn "initdb/37_reel_cashback_claims.sql"
   _ <- execute_ conn
     "CREATE TABLE IF NOT EXISTS anonymous_onboarding_progress (\
     \ onboarding_session_id VARCHAR(128) PRIMARY KEY,\
