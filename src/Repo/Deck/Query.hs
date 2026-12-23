@@ -48,7 +48,11 @@ searchReturnFields =
   \, d.rating_count \
   \, d.download_count \
   \, COALESCE(d.starting_position, '') AS preview_moves \
+  \, d.starting_fen AS preview_fen \
   \, CASE \
+  \    WHEN d.starting_fen IS NOT NULL THEN \
+  \      CASE WHEN length(regexp_replace(split_part(d.starting_fen, ' ', 1), '[^A-Za-z]', '', 'g')) <= 12 \
+  \        THEN 'Endgame' ELSE 'Custom positions' END \
   \    WHEN lower(COALESCE(d.color, '')) IN ('w', 'wh', 'white') THEN 'White repertoire' \
   \    WHEN lower(COALESCE(d.color, '')) IN ('b', 'bl', 'black') THEN 'Black repertoire' \
   \    ELSE 'Both sides' \
