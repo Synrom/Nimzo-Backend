@@ -45,6 +45,7 @@ data DeckSearchResult = DeckSearchResult
     ratingCount :: Integer,
     downloadCount :: Integer,
     previewMoves :: String,
+    previewFen :: Maybe String,
     repertoire :: String
   }
   deriving (Eq, Show, Generic)
