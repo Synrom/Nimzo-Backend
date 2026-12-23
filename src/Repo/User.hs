@@ -7,9 +7,9 @@ module Repo.User where
 import Database.PostgreSQL.Simple (Only(..), Query)
 import qualified Data.Text as T
 import Control.Monad
-import Control.Monad.IO.Class
+import Data.List (foldl', sort)
 import Data.Maybe (listToMaybe)
-import Data.Time (UTCTime, diffUTCTime, getCurrentTime)
+import Data.Time (UTCTime, addUTCTime, diffUTCTime)
 import Control.Exception (tryJust)
 import Data.String (fromString)
 import Repo.Classes
@@ -91,7 +91,7 @@ findEmail email = listToMaybe <$> runQuery query (Only email)
 
 nextStreakStampAt :: UTCTime -> User -> User
 nextStreakStampAt now olduser
-  | olduser.streak == 0 =
+  | olduser.streak == 0 || elapsed > streakLossInterval =
       olduser {streak = 1, last_activity = now}
   | elapsed >= streakIncrementInterval =
       olduser {streak = olduser.streak + 1, last_activity = now}
@@ -100,16 +100,33 @@ nextStreakStampAt now olduser
   where
     elapsed = diffUTCTime now olduser.last_activity
     streakIncrementInterval = 12 * 60 * 60
+    streakLossInterval = 48 * 60 * 60
 
-nextStreakStamp :: User -> IO User
-nextStreakStamp olduser = do
-  now <- getCurrentTime
-  pure $ nextStreakStampAt now olduser
+-- | Turns the review ages a client reports into points in time. Reviews from
+-- the future count as now, and reviews older than 'maxReviewAge' are dropped.
+reviewTimes :: UTCTime -> [Integer] -> [UTCTime]
+reviewTimes now ages =
+  [ addUTCTime (negate $ fromInteger $ max 0 age) now
+  | age <- ages
+  , age <= maxReviewAge
+  ]
+  where
+    maxReviewAge = 30 * 24 * 60 * 60
 
-updateXP :: Integer -> User -> AppM User
-updateXP nrCards olduser = do
-  streakedUser <- liftIO $ nextStreakStamp olduser
-  let finalUser = streakedUser { xp = olduser.xp + calcXp nrCards streakedUser.streak}
+-- | Replays reviews in the order they happened, so days studied offline each
+-- count. Reviews up to 'last_activity' were already counted, which makes a
+-- repeated push harmless. A zero streak has nothing counted yet.
+applyReviews :: [UTCTime] -> User -> User
+applyReviews reviews olduser = foldl' applyReview olduser (sort reviews)
+  where
+    applyReview user reviewedAt
+      | user.streak > 0 && reviewedAt <= user.last_activity = user
+      | otherwise = nextStreakStampAt reviewedAt user
+
+updateXP :: Integer -> [UTCTime] -> User -> AppM User
+updateXP nrCards reviews olduser = do
+  let streakedUser = applyReviews reviews olduser
+      finalUser = streakedUser { xp = olduser.xp + calcXp nrCards streakedUser.streak}
   one =<< runQuery query (finalUser.streak, finalUser.last_activity, finalUser.xp, olduser.username)
   where
     query :: Query

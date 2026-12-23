@@ -74,7 +74,11 @@ instance FromJSON PullParams
 data PushParams = PushParams {
   lastPulledAt :: Integer,
   schemaVersion :: Integer,
-  changes :: Changes
+  changes :: Changes,
+  -- | Seconds between each card review in this push and the moment the client
+  -- sent it. Ages instead of timestamps keep a wrong device clock harmless.
+  -- Clients that predate this field are treated as having reviewed just now.
+  reviewAges :: Maybe [Integer]
 } deriving (Eq, Show, Generic)
 
 instance FromJSON PushParams where
@@ -84,15 +88,18 @@ instance FromJSON PushParams where
     -- the last schema before likelihood, so they remain valid unchanged.
     schemaVersion <- obj .:? "schemaVersion" .!= 4
     changes <- obj .: "changes"
+    reviewAges <- obj .:? "reviewAges"
     pure $ PushParams
       { lastPulledAt = lastPulledAt
       , schemaVersion = schemaVersion
       , changes = changes
+      , reviewAges = reviewAges
       }
 
 data Success = Success {
   xp :: Integer,
   streak :: Integer,
+  last_activity :: UTCTime,
   msg :: String
 } deriving (Eq, Show, Generic)
 
