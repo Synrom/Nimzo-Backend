@@ -63,6 +63,7 @@ import qualified Routes.User as User
 import qualified Routes.OnboardingTelemetry as OnboardingTelemetry
 import qualified Routes.Onboarding as Onboarding
 import qualified Routes.Experiment as Experiment
+import qualified Routes.Learning as Learning
 import qualified Routes.StreakNotification as StreakNotification
 
 type SecureAPI =
@@ -77,6 +78,7 @@ type API =
     :<|> Onboarding.PublicAPI
     :<|> OnboardingTelemetry.API
     :<|> Experiment.API
+    :<|> Learning.API
     :<|> AndroidRoutes.API
     :<|> AuthRoutes.API
     :<|> DeckRoutes.API 

@@ -76,6 +76,7 @@ library
       Routes.Onboarding,
       Routes.OnboardingTelemetry,
       Routes.Experiment,
+      Routes.Learning,
       Routes.Watermelon,
       Routes.Auth,
       Routes.StreakNotification,

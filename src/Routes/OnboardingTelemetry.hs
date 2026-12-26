@@ -64,13 +64,15 @@ revenueCat authorization value = do
       ["purchased_at_ms", "expiration_at_ms", "event_timestamp_ms", "price", "price_in_purchased_currency", "tax_percentage", "commission_percentage", "takehome_percentage"]
     let keys = ["id", "type", "app_user_id", "original_app_user_id", "aliases", "transferred_from", "transferred_to", "product_id", "transaction_id", "original_transaction_id", "period_type", "purchased_at_ms", "expiration_at_ms", "event_timestamp_ms", "environment", "store", "currency", "price", "price_in_purchased_currency", "tax_percentage", "commission_percentage", "takehome_percentage", "cancel_reason", "expiration_reason"]
         allowed = KM.filterWithKey (\key _ -> key `elem` keys) event
-        session = do
+        attribute key = do
           Object attrs <- KM.lookup "subscriber_attributes" event
-          Object attr <- KM.lookup "nimzo_onboarding_session" attrs
+          Object attr <- KM.lookup key attrs
           String sid <- KM.lookup "value" attr
-          if T.length sid <= 128 && not (T.null sid) && T.all (\c -> isAscii c && (isAlphaNum c || c `elem` ("_-" :: String))) sid
+          if T.length sid <= 128 && not (T.null sid) && T.all (\c -> isAscii c && (isAlphaNum c || c `elem` ("._:+-" :: String))) sid
             then Just sid else Nothing
-        clean = Object $ maybe allowed (\sid -> KM.insert "onboarding_session_id" (String sid) allowed) session
+        addAttr k target fields = maybe fields (\v -> KM.insert target (String v) fields) (attribute k)
+        clean = Object $ addAttr "nimzo_install_id" "install_id"
+                      $ addAttr "nimzo_onboarding_session" "onboarding_session_id" allowed
     unless (BL.length (encode clean) <= 32768) $ fail "Webhook exceeds limit"
     pure clean) value
   _ <- execute "INSERT INTO onboarding_revenuecat_events(event_id, payload) VALUES (?::jsonb->>'id', ?::jsonb) ON CONFLICT(event_id) DO NOTHING" (encode sanitized, encode sanitized)

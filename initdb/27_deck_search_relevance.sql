@@ -20,9 +20,9 @@ CREATE OR REPLACE FUNCTION deck_search_document(title text, description text)
 RETURNS tsvector
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 AS $$
-  SELECT setweight(to_tsvector('simple', deck_search_normalize(title)), 'A')
-    || setweight(to_tsvector('english', deck_search_normalize(description)), 'B')
-    || setweight(to_tsvector('simple', deck_search_normalize(description)), 'C');
+  SELECT setweight(to_tsvector('simple', public.deck_search_normalize(title)), 'A')
+    || setweight(to_tsvector('english', public.deck_search_normalize(description)), 'B')
+    || setweight(to_tsvector('simple', public.deck_search_normalize(description)), 'C');
 $$;
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS decks_search_document_idx
