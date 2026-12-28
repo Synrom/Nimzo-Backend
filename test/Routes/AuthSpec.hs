@@ -32,7 +32,7 @@ import Models.SocialAuth
 import Models.Onboarding
 import Models.Watermelon (JsonableMsg(..))
 import App.Auth
-import Repo.Classes (MonadMail(mailCfg))
+import Repo.Classes (MonadMail(mailCfg), execute)
 import qualified App.Config as Config
 import App.API (api)
 import App.Server (mkServer)
@@ -44,6 +44,20 @@ isLeft' _ = False
 
 spec :: Spec
 spec = describe "Routes.Auth" $ do
+
+  describe "account assignments" $ do
+    it "attaches an enrolled install only on creation and restores it on login" $
+      withCleanDb $ \conn -> do
+        let create = mkTestUser "assigned" "assigned@example.com" "plainpassword"
+        _ <- expectRight =<< runTestApp conn (execute
+          "INSERT INTO learning_installs(install_id, session_id, platform, build, variant, enrolled, test, revision) VALUES ('test-arm-d','session','ios','1','D',true,true,1) ON CONFLICT DO NOTHING" ())
+        created <- expectRight =<< runTestApp conn (createAccount (Just "test-arm-d") Nothing create)
+        signedIn <- expectRight =<< runTestApp conn (authCheck (AuthRequest "assigned" "plainpassword"))
+        signedIn.learningInstall `shouldBe` Just "test-arm-d"
+        signedIn.learning `shouldBe` created.learning
+        legacy <- expectRight =<< runTestApp conn (createUser (mkTestUser "legacy" "legacy@example.com" "plainpassword"))
+        legacy.learningInstall `shouldBe` Nothing
+        legacy.learning `shouldBe` Nothing
 
   describe "createUser" $ do
     it "creates a new user with hashed password" $ do

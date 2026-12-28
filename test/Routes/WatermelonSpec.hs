@@ -78,6 +78,27 @@ expectCreatedUserCardObject value = do
 spec :: Spec
 spec = describe "Routes.Watermelon" $ do
 
+  describe "incremental study" $ do
+    it "credits each lesson once and uses the normal streak interval" $
+      withCleanDb $ \conn -> do
+        u <- expectRight =<< runTestApp conn (Repo.User.insert (mkTestUser "learner" "learner@example.com" "pwd"))
+        let play receipt count = runTestApp conn (completeLesson "learner" receipt count)
+        denied <- play "legacy" 1
+        denied `shouldSatisfy` isLeft'
+        _ <- expectRight =<< runTestApp conn (execute
+          "INSERT INTO learning_installs(install_id, session_id, platform, build, variant, enrolled, test, revision) VALUES ('lesson-c','session','ios','1','C',true,true,1) ON CONFLICT DO NOTHING" ())
+        _ <- expectRight =<< runTestApp conn (Repo.User.attachLearning "learner" (Just "lesson-c"))
+        first <- expectRight =<< play "first" 3
+        first.xp `shouldBe` u.xp + 30
+        first.streak `shouldBe` 1
+        retry <- expectRight =<< play "first" 3
+        retry.xp `shouldBe` first.xp
+        second <- expectRight =<< play "second" 2
+        second.xp `shouldBe` first.xp + 20
+        second.streak `shouldBe` 1
+        invalid <- play "invalid" 7
+        invalid `shouldSatisfy` isLeft'
+
   describe "pullRoute" $ do
     it "returns empty changes when no data exists" $ do
       withCleanDb $ \conn -> do

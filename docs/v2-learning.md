@@ -5,16 +5,18 @@ The API lives alongside the existing routes. Older apps retain the existing onbo
 ## Deployment
 
 1. Back up and check the existing schema against master. In particular verify that migrations through 33 and 36 have been applied (36 adds starting FEN). The deployed feature/library-feed branch may predate 36. Migrations are applied by filename on existing databases, not automatically by restarting the app.
-2. Apply 37, 38 and 39 in order with the deployment role in the standard public schema. Use psql autocommit for 37. It creates an index concurrently. Check index validity after an interrupted build. For a clean bootstrap, 27 also uses concurrent indexes and now schema-qualifies the nested normalization call on recent PostgreSQL versions.
+2. Apply 37, 38, 39 and 40 in order with the deployment role in the standard public schema. Use psql autocommit for 37. It creates an index concurrently. Check index validity after an interrupted build. For a clean bootstrap, 27 also uses concurrent indexes and now schema-qualifies the nested normalization call on recent PostgreSQL versions.
 
 ```sh
-for file in initdb/37_deck_paging.sql initdb/38_learning.sql initdb/39_learning_reports.sql; do
+for file in initdb/37_deck_paging.sql initdb/38_learning.sql initdb/39_learning_reports.sql initdb/40_account_learning.sql; do
   psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$file" || exit 1
 done
 ```
 
-3. Deploy the backend before distributing v2. Keep the existing RevenueCat webhook. No additional secret is required. Ensure the API proxy passes POST /learning/bootstrap, /learning/events and /learning/starter. Confirm the first live webhook has a usable install or onboarding session attribute.
+3. Deploy the backend before distributing v2. Keep the existing RevenueCat webhook. No additional secret is required. Ensure the API proxy passes POST /learning/bootstrap, /learning/events, /learning/starter and authenticated /learning/complete/:lesson. Forward X-Learning-Install on registration and social sign-in. Confirm the first live webhook has a usable install or onboarding session attribute.
 4. On a disposable test database run `psql "$TEST_DATABASE_URL" -X -f scripts/learning_smoke.sql`. The test temporarily changes configuration in a transaction that rolls back. Use the frontend debug selector for device tests. Never mark real customers as test users.
+
+Existing deployments through 39 only need `initdb/40_account_learning.sql`. Apply it before deploying the API. The new column starts empty so all pre-rollout users receive A. Only new accounts can attach an enrolled assignment. Password and social logins restore the saved assignment. Each completed paid lesson submits one receipt with the number of distinct decisions played (one to six). Receipts and XP updates commit together. Branch mastery remains local.
 
 ## Assignment
 

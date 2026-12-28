@@ -5,6 +5,7 @@
 module Repo.User where
 
 import Database.PostgreSQL.Simple (Only(..), Query)
+import Data.Aeson (Value)
 import qualified Data.Text as T
 import Control.Monad
 import Control.Monad.IO.Class
@@ -117,3 +118,42 @@ updateXP nrCards olduser = do
 
 verify :: MonadDB m => String -> m ()
 verify username = void $ execute "UPDATE users SET verified = TRUE WHERE username = ?" (Only username)
+
+-- Ignore unassigned installs. Never attach a new device on a returning login.
+attachLearning :: String -> Maybe String -> AppM ()
+attachLearning username = mapM_ $ \iid -> void $ execute
+  "UPDATE users SET learning_install_id = i.install_id FROM learning_installs i WHERE username = ? AND learning_install_id IS NULL AND i.install_id = ? AND i.enrolled"
+  (username, iid)
+
+accountLearning :: String -> AppM (Maybe String, Maybe Value)
+accountLearning username = one =<< runQuery
+  "SELECT i.install_id, CASE WHEN i.install_id IS NOT NULL THEN learning_bootstrap(i.install_id,i.session_id,i.platform,i.build,false,false,NULL) END FROM users u LEFT JOIN learning_installs i ON u.learning_install_id = i.install_id WHERE u.username = ?"
+  (Only username)
+
+-- The receipt and the award commit in the same statement. On a concurrent
+-- account update, let the client retry against the new streak and XP.
+creditLesson :: User -> String -> Integer -> AppM (Maybe User)
+creditLesson old lessonId count = do
+  stamped <- liftIO $ nextStreakStamp old
+  let gain = calcXp count stamped.streak
+  listToMaybe <$> runQuery
+    ("WITH receipt AS (INSERT INTO lesson_completions(username, lesson_id) \
+     \SELECT username, ? FROM users WHERE username = ? AND xp = ? AND last_activity = ? FOR UPDATE \
+     \ON CONFLICT DO NOTHING RETURNING username) \
+     \UPDATE users SET streak = ?, last_activity = ?, xp = xp + ? \
+     \WHERE username IN (SELECT username FROM receipt) RETURNING" <> returnFields)
+    (lessonId, old.username, old.xp, old.last_activity, stamped.streak, stamped.last_activity, gain)
+
+lessonCredited :: String -> String -> AppM Bool
+lessonCredited username lessonId = do
+  Only found <- one =<< runQuery "SELECT EXISTS (SELECT 1 FROM lesson_completions WHERE username = ? AND lesson_id = ?)" (username, lessonId)
+  pure found
+
+canCreditLesson :: String -> AppM Bool
+canCreditLesson username = do
+  Only enabled <- one =<< runQuery
+    "SELECT EXISTS (SELECT 1 FROM users u JOIN learning_installs i ON i.install_id = u.learning_install_id \
+    \CROSS JOIN learning_config cfg WHERE u.username = ? AND i.enrolled \
+    \AND (i.variant IN ('C','D') OR cfg.incremental_override IS TRUE))"
+    (Only username)
+  pure enabled

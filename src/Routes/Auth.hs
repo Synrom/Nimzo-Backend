@@ -20,7 +20,7 @@ module Routes.Auth where
 import qualified Data.Text as T
 import Data.Char (isAlphaNum)
 import Data.List (dropWhileEnd)
-import Servant (throwError, type (:<|>) (..), type (:>), JSON, ReqBody, Post, Delete, QueryParam, NoContent(..))
+import Servant (throwError, type (:<|>) (..), type (:>), JSON, ReqBody, Post, Delete, Header, QueryParam, NoContent(..))
 import Servant.API.ContentTypes (Accept(..), MimeUnrender(..))
 import Network.HTTP.Media ((//))
 import Network.HTTP.Types (parseSimpleQuery)
@@ -63,9 +63,9 @@ instance MimeUnrender AppleFormData BS.ByteString where
 
 type API =
     "auth" :> ReqBody '[JSON] AuthRequest :> Post '[JSON] NewUser
-    :<|> "auth" :> "google" :> ReqBody '[JSON] SocialAuthRequest :> Post '[JSON] NewUser
-    :<|> "auth" :> "apple" :> ReqBody '[JSON] SocialAuthRequest :> Post '[JSON] NewUser
-    :<|> "user" :> QueryParam "onboarding_session_id" String :> ReqBody '[JSON] User :> Post '[JSON] NewUser
+    :<|> "auth" :> "google" :> Header "X-Learning-Install" String :> ReqBody '[JSON] SocialAuthRequest :> Post '[JSON] NewUser
+    :<|> "auth" :> "apple" :> Header "X-Learning-Install" String :> ReqBody '[JSON] SocialAuthRequest :> Post '[JSON] NewUser
+    :<|> "user" :> Header "X-Learning-Install" String :> QueryParam "onboarding_session_id" String :> ReqBody '[JSON] User :> Post '[JSON] NewUser
     :<|> "user" :> ReqBody '[JSON] AuthTokenRequest :> Delete '[JSON] JsonableMsg
     :<|> "user" :> "reqChange" :> ReqBody '[JSON] UserEmail :> Post '[JSON] JsonableMsg
     :<|> "auth" :> "refresh" :> ReqBody '[JSON] AuthTokenRequest :> Post '[JSON] AuthTokens
@@ -74,9 +74,9 @@ type API =
 
 type Server =
   (AuthRequest -> AppM NewUser)
-  :<|> (SocialAuthRequest -> AppM NewUser)
-  :<|> (SocialAuthRequest -> AppM NewUser)
-  :<|> (Maybe String -> User -> AppM NewUser)
+  :<|> (Maybe String -> SocialAuthRequest -> AppM NewUser)
+  :<|> (Maybe String -> SocialAuthRequest -> AppM NewUser)
+  :<|> (Maybe String -> Maybe String -> User -> AppM NewUser)
   :<|> (AuthTokenRequest -> AppM JsonableMsg)
   :<|> (UserEmail -> AppM JsonableMsg)
   :<|> (AuthTokenRequest -> AppM AuthTokens)
@@ -105,7 +105,16 @@ createUser :: User -> AppM NewUser
 createUser = createUserWithOnboarding Nothing
 
 createUserWithOnboarding :: Maybe String -> User -> AppM NewUser
-createUserWithOnboarding maybeOnboardingSessionId user = do
+createUserWithOnboarding = createAccount Nothing
+
+accountResponse :: User -> AppM NewUser
+accountResponse user = do
+  tokens <- createTokens user
+  (iid, config) <- Repo.User.accountLearning user.username
+  pure $ (newUser tokens user) { learningInstall = iid, learning = config }
+
+createAccount :: Maybe String -> Maybe String -> User -> AppM NewUser
+createAccount iid maybeOnboardingSessionId user = do
   let trimmedUsername = trim user.username
   ensure invalidUsername (not (null trimmedUsername))
   ensure invalidPassword (not (T.null user.password))
@@ -131,19 +140,18 @@ createUserWithOnboarding maybeOnboardingSessionId user = do
       ensure invalidOnboardingSession (length sessionId <= sessionIdMaxLength)
       Repo.Onboarding.claimAnonymousForUser dbuser.username sessionId
     Nothing -> pure ()
-  tokens <- createTokens dbuser
+  Repo.User.attachLearning dbuser.username iid
   forkAppM $ do
     verification_token <- createUserVerification dbuser
     sendVerificationMail normalizedUser.username normalizedUser.email verification_token
-  return $ newUser tokens dbuser
+  accountResponse dbuser
 
 authCheck :: AuthRequest -> AppM NewUser
 authCheck (AuthRequest uname pwd) = do
   user <- Repo.User.find uname >>= orThrow unauthorized
   let ok = hashWithSalt user.salt (T.pack pwd) == user.password
   ensure unauthorized ok
-  tokens <- createTokens user
-  pure $ newUser tokens user
+  accountResponse user
 
 trim :: String -> String
 trim = dropWhileEnd (== ' ') . dropWhile (== ' ')
@@ -223,7 +231,10 @@ normalizeOptionalEmail maybeEmail =
         _ -> cleaned
 
 completeSocialAuth :: String -> SocialProfile -> Maybe String -> Maybe String -> AppM NewUser
-completeSocialAuth providerLabel profile requestedUsername requestedEmail = do
+completeSocialAuth = socialAccount Nothing
+
+socialAccount :: Maybe String -> String -> SocialProfile -> Maybe String -> Maybe String -> AppM NewUser
+socialAccount iid providerLabel profile requestedUsername requestedEmail = do
   linkedUser <- Repo.UserIdentity.findUser providerLabel profile.providerSubject
   user <- case linkedUser of
     Just existing -> ensureVerifiedUser existing
@@ -238,6 +249,7 @@ completeSocialAuth providerLabel profile requestedUsername requestedEmail = do
         Nothing -> do
           username <- resolveUsername requestedUsername email
           created <- createSocialUser username email providerHasVerifiedEmail
+          Repo.User.attachLearning created.username iid
           when (not providerHasVerifiedEmail) $ forkAppM $ do
             verification_token <- createUserVerification created
             sendVerificationMail created.username created.email verification_token
@@ -251,22 +263,21 @@ completeSocialAuth providerLabel profile requestedUsername requestedEmail = do
             emailVerified = providerHasVerifiedEmail
           }
       pure baseUser
-  tokens <- createTokens user
-  pure $ newUser tokens user
+  accountResponse user
 
-googleAuth :: SocialAuthRequest -> AppM NewUser
-googleAuth request = do
+googleAuth :: Maybe String -> SocialAuthRequest -> AppM NewUser
+googleAuth iid request = do
   cfg <- asks socialAuthConfig
   profileResult <- liftIO $ verifyGoogleToken cfg request.idToken
   profile <- either throwError pure profileResult
-  completeSocialAuth "google" profile request.username request.requestEmail
+  socialAccount iid "google" profile request.username request.requestEmail
 
-appleAuth :: SocialAuthRequest -> AppM NewUser
-appleAuth request = do
+appleAuth :: Maybe String -> SocialAuthRequest -> AppM NewUser
+appleAuth iid request = do
   cfg <- asks socialAuthConfig
   profileResult <- liftIO $ verifyAppleToken cfg request.idToken
   profile <- either throwError pure profileResult
-  completeSocialAuth "apple" profile request.username request.requestEmail
+  socialAccount iid "apple" profile request.username request.requestEmail
 
 refreshToken :: AuthTokenRequest -> AppM AuthTokens
 refreshToken (AuthTokenRequest reftoken) = do
@@ -326,7 +337,7 @@ server =
   authCheck
   :<|> googleAuth
   :<|> appleAuth
-  :<|> createUserWithOnboarding
+  :<|> createAccount
   :<|> deleteUser
   :<|> requestChangePwd
   :<|> refreshToken

@@ -42,13 +42,15 @@ import Models.Deck (Deck)
 import Models.User (User(..))
 import Repo.Xp (calcXp)
 
-type API = 
+type API =
   "changes" :> "pull" :> ReqBody '[JSON] PullParams :> Post '[JSON] Value
   :<|> "changes" :> "push" :> ReqBody '[JSON] PushParams :> Post '[JSON] Success
+  :<|> "learning" :> "complete" :> Capture "lesson" String :> ReqBody '[JSON] Integer :> Post '[JSON] Success
 
-type Server = 
+type Server =
   (PullParams -> AppM Value)
   :<|> (PushParams -> AppM Success)
+  :<|> (String -> Integer -> AppM Success)
 
 intToTime :: Integer -> UTCTime
 intToTime = posixSecondsToUTCTime . fromIntegral
@@ -316,4 +318,19 @@ server :: AuthResult AuthenticatedUser -> Server
 server (Authenticated user) = 
   pullRouteVersioned user.username
   :<|> pushRoute user
+  :<|> completeLesson user.username
 server _ = throwAppError $ Unauthorized "No access."
+
+completeLesson :: String -> String -> Integer -> AppM Success
+completeLesson username lessonId count = do
+  ensure (BadRequest "Invalid lesson receipt.") (length lessonId <= 128 && not (null lessonId) && count >= 1 && count <= 6)
+  ensureM (Unauthorized "Incremental lessons are unavailable.") $ User.canCreditLesson username
+  let load = orThrow unauthorized =<< User.findUsername username
+  old <- load
+  credited <- User.creditLesson old lessonId count
+  case credited of
+    Just u -> pure $ Success u.xp u.streak "Lesson complete"
+    Nothing -> do
+      current <- load
+      ensureM mergeError $ User.lessonCredited username lessonId
+      pure $ Success current.xp current.streak "Already credited"

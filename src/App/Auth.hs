@@ -73,6 +73,9 @@ data NewUser = NewUser
   , premium  :: Bool
   , xp       :: Integer
   , email    :: String
+  , learningInstall :: Maybe String
+  , learning :: Maybe Value
+  , streak :: Integer
   , verified :: Bool
   } deriving (Eq, Show, Generic)
 instance ToJSON NewUser
@@ -131,4 +134,4 @@ createUserVerification user = do
   return $ toString token
 
 newUser :: AuthTokens -> User -> NewUser
-newUser tokens us = NewUser tokens us.username us.premium us.xp us.email us.verified
+newUser tokens us = NewUser tokens us.username us.premium us.xp us.email Nothing Nothing us.streak us.verified
